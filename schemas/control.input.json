@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "操作：play、pause、toggle、next、prev、mode、volume",
+      "enum": ["play", "pause", "toggle", "next", "prev", "mode", "volume"]
+    },
+    "mode": {
+      "type": "string",
+      "description": "播放模式，仅 action=mode 时生效",
+      "enum": ["order", "repeat-all", "repeat-one", "shuffle"]
+    },
+    "volume": {"type": "number", "description": "音量 0-1，仅 action=volume 时生效", "minimum": 0, "maximum": 1}
+  },
+  "required": ["action"]
+}
