@@ -1,0 +1,204 @@
+{
+  "manifestVersion": 1,
+  "id": "losting886.music",
+  "name": {
+    "default": "Cloud Music",
+    "zh-CN": "云音乐"
+  },
+  "version": "1.5.0",
+  "publisher": "losting886",
+  "repository": "https://github.com/losting886/cloud-music",
+  "description": {
+    "default": "A netease cloud music player inside AiCode: search, rankings, playlists, albums, favorites, downloads with local playback, comments, full-screen lyrics with glow effects, six themes, and an in-app Dynamic Island that needs no system overlay permission. QR login, playback position memory and auto-resume included.",
+    "zh-CN": "在 AiCode 内听网易云音乐：搜索、榜单、歌单、专辑、收藏、下载与本地播放、评论、全屏发光歌词、六套主题，以及顶部居中的胶囊灵动岛（可调位置大小透明度，支持显示在其他应用上层，无权限自动回退应用内）。支持扫码登录与播放位置记忆。"
+  },
+  "license": "MIT",
+  "icon": "icons/icon.png",
+  "engines": {
+    "pluginApi": "^1.0.0"
+  },
+  "runtime": {
+    "type": "javascript",
+    "entry": "dist/main.js",
+    "resident": true
+  },
+  "contributes": {
+    "configPage": "dist/pages/panel.html",
+    "uiEntries": [
+      {
+        "id": "panel",
+        "title": {
+          "default": "Cloud Music",
+          "zh-CN": "云音乐"
+        },
+        "slot": "drawer.footer",
+        "page": "dist/pages/panel.html",
+        "icon": "music"
+      }
+    ],
+    "overlay": {
+      "purpose": "把灵动岛显示在其他应用上层，可在切出 App 后继续看歌词、切歌；无权限时自动回退为应用内显示",
+      "surfaces": [
+        {
+          "id": "player",
+          "page": "dist/pages/island.html",
+          "width": 440,
+          "height": 92,
+          "draggable": true,
+          "snap": "y"
+        }
+      ]
+    },
+    "tools": [
+      {
+        "id": "searchSongs",
+        "title": {
+          "default": "Search songs",
+          "zh-CN": "搜索歌曲"
+        },
+        "description": {
+          "default": "Search netease cloud music songs by keyword and return id, name, artist, album and duration.",
+          "zh-CN": "按关键词搜索网易云音乐歌曲，返回 id、歌名、歌手、专辑与时长。"
+        },
+        "inputSchema": "schemas/searchSongs.input.json",
+        "handler": "tools.searchSongs"
+      },
+      {
+        "id": "playUrl",
+        "title": {
+          "default": "Resolve play url",
+          "zh-CN": "解析播放地址"
+        },
+        "description": {
+          "default": "Resolve a direct audio url for a song id. Free songs work without login; VIP tracks need a saved cookie.",
+          "zh-CN": "解析指定歌曲 id 的音频直链。免费曲无需登录，VIP 曲目需要先保存 cookie。"
+        },
+        "inputSchema": "schemas/playUrl.input.json",
+        "handler": "tools.playUrl"
+      },
+      {
+        "id": "lyric",
+        "title": {
+          "default": "Song lyric",
+          "zh-CN": "获取歌词"
+        },
+        "description": {
+          "default": "Fetch the lyric and translation of a song by id.",
+          "zh-CN": "按歌曲 id 获取歌词与翻译。"
+        },
+        "inputSchema": "schemas/lyric.input.json",
+        "handler": "tools.lyric"
+      },
+      {
+        "id": "control",
+        "title": {
+          "default": "Control playback",
+          "zh-CN": "控制播放"
+        },
+        "description": {
+          "default": "Control the player: play, pause, toggle, next, prev, mode, volume.",
+          "zh-CN": "控制播放器：播放、暂停、切换、上一首、下一首、播放模式、音量。"
+        },
+        "inputSchema": "schemas/control.input.json",
+        "handler": "tools.control"
+      },
+      {
+        "id": "nowPlaying",
+        "title": {
+          "default": "Now playing",
+          "zh-CN": "当前播放"
+        },
+        "description": {
+          "default": "Report the current track, play state, mode and progress.",
+          "zh-CN": "返回当前曲目、播放状态、播放模式与进度。"
+        },
+        "inputSchema": "schemas/nowPlaying.input.json",
+        "handler": "tools.nowPlaying"
+      },
+      {
+        "id": "queue",
+        "title": {
+          "default": "Play queue",
+          "zh-CN": "播放队列"
+        },
+        "description": {
+          "default": "List the current play queue.",
+          "zh-CN": "列出当前播放队列。"
+        },
+        "inputSchema": "schemas/queue.input.json",
+        "handler": "tools.queue"
+      },
+      {
+        "id": "library",
+        "title": {
+          "default": "Music library",
+          "zh-CN": "音乐库概况"
+        },
+        "description": {
+          "default": "Summarize local favorites, playlists and play history counts.",
+          "zh-CN": "汇总本地收藏、歌单与播放历史的数量。"
+        },
+        "inputSchema": "schemas/library.input.json",
+        "handler": "tools.library"
+      },
+      {
+        "id": "download",
+        "title": {
+          "default": "Download track",
+          "zh-CN": "下载歌曲"
+        },
+        "description": {
+          "default": "Download a free track to the plugin data directory and return its path and size. Restricted tracks fail at resolve time.",
+          "zh-CN": "把免费曲目下载到插件数据目录，返回路径与大小。受限曲在解析阶段就会失败。"
+        },
+        "inputSchema": "schemas/download.input.json",
+        "handler": "tools.download"
+      },
+      {
+        "id": "comments",
+        "title": {
+          "default": "Song comments",
+          "zh-CN": "歌曲评论"
+        },
+        "description": {
+          "default": "Read hot and latest comments of a song.",
+          "zh-CN": "读取歌曲的热门与最新评论。"
+        },
+        "inputSchema": "schemas/comments.input.json",
+        "handler": "tools.comments"
+      },
+      {
+        "id": "toplists",
+        "title": {
+          "default": "Rankings",
+          "zh-CN": "排行榜列表"
+        },
+        "description": {
+          "default": "List the netease ranking boards.",
+          "zh-CN": "列出网易云排行榜。"
+        },
+        "inputSchema": "schemas/empty.input.json",
+        "handler": "tools.toplists"
+      },
+      {
+        "id": "playlistTracks",
+        "title": {
+          "default": "Playlist tracks",
+          "zh-CN": "歌单曲目"
+        },
+        "description": {
+          "default": "List tracks of a playlist or ranking board by id.",
+          "zh-CN": "按 id 列出歌单或榜单的曲目。"
+        },
+        "inputSchema": "schemas/playlistTracks.input.json",
+        "handler": "tools.playlistTracks"
+      }
+    ],
+    "skills": [
+      {
+        "id": "usage",
+        "file": "skills/usage/SKILL.md"
+      }
+    ]
+  }
+}
