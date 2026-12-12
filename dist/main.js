@@ -1156,8 +1156,8 @@ var require_dist = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.sessions = exports2.workspaces = exports2.permissions = exports2.isBinaryResult = exports2.isAsyncIterable = exports2.encodeFrame = exports2.binaryResult = exports2.PluginIpcServer = exports2.MAX_PAYLOAD_BYTES = exports2.MAX_META_BYTES = exports2.IpcError = exports2.IPC_VERSION = exports2.IPC_MAGIC = exports2.IPC_HEADER_BYTES = exports2.FrameType = exports2.FrameDecoder = exports2.DEFAULT_CHUNK_BYTES = exports2.CoalescedEventSender = void 0;
     exports2.toolDelegate = toolDelegate;
-    exports2.hostCall = hostCall8;
-    exports2.emit = emit3;
+    exports2.hostCall = hostCall7;
+    exports2.emit = emit2;
     exports2.emitWorkflowEvent = emitWorkflowEvent;
     exports2.createEventCoalescer = createEventCoalescer;
     exports2.log = log;
@@ -1211,21 +1211,21 @@ var require_dist = __commonJS({
       return ipc_js_2.isBinaryResult;
     } });
     exports2.permissions = {
-      request: (options) => hostCall8("host.permissions.request", options),
-      cancel: (requestId) => hostCall8("host.permissions.cancel", { requestId })
+      request: (options) => hostCall7("host.permissions.request", options),
+      cancel: (requestId) => hostCall7("host.permissions.cancel", { requestId })
     };
     exports2.workspaces = {
-      upsert: (backendId, workspaceList) => hostCall8("host.workspaces.upsert", { backendId, workspaces: workspaceList }),
-      remove: (backendId, workspaceIds) => hostCall8("host.workspaces.remove", { backendId, workspaceIds }),
-      set: (backendId, workspaceList) => hostCall8("host.workspaces.set", { backendId, workspaces: workspaceList })
+      upsert: (backendId, workspaceList) => hostCall7("host.workspaces.upsert", { backendId, workspaces: workspaceList }),
+      remove: (backendId, workspaceIds) => hostCall7("host.workspaces.remove", { backendId, workspaceIds }),
+      set: (backendId, workspaceList) => hostCall7("host.workspaces.set", { backendId, workspaces: workspaceList })
     };
     exports2.sessions = {
-      upsert: (sourceId, sessionList) => hostCall8("host.sessions.upsert", { sourceId, sessions: sessionList }),
-      remove: (sourceId, sessionIds) => hostCall8("host.sessions.remove", { sourceId, sessionIds }),
-      replaceAll: (sourceId, sessionList) => hostCall8("host.sessions.replaceAll", { sourceId, sessions: sessionList }),
-      setLoading: (sourceId, loading) => hostCall8("host.sessions.setLoading", { sourceId, loading }),
-      setError: (sourceId, error) => hostCall8("host.sessions.setError", error === void 0 ? { sourceId } : { sourceId, error }),
-      setThinking: (sourceId, sessionId, visible, text) => hostCall8("host.sessions.setThinking", text === void 0 ? { sourceId, sessionId, visible } : { sourceId, sessionId, visible, text })
+      upsert: (sourceId, sessionList) => hostCall7("host.sessions.upsert", { sourceId, sessions: sessionList }),
+      remove: (sourceId, sessionIds) => hostCall7("host.sessions.remove", { sourceId, sessionIds }),
+      replaceAll: (sourceId, sessionList) => hostCall7("host.sessions.replaceAll", { sourceId, sessions: sessionList }),
+      setLoading: (sourceId, loading) => hostCall7("host.sessions.setLoading", { sourceId, loading }),
+      setError: (sourceId, error) => hostCall7("host.sessions.setError", error === void 0 ? { sourceId } : { sourceId, error }),
+      setThinking: (sourceId, sessionId, visible, text) => hostCall7("host.sessions.setThinking", text === void 0 ? { sourceId, sessionId, visible } : { sourceId, sessionId, visible, text })
     };
     function toolDelegate(execute) {
       const executions = /* @__PURE__ */ new Map();
@@ -1358,7 +1358,7 @@ var require_dist = __commonJS({
       const code = error === null || error === void 0 ? void 0 : error.code;
       return typeof code === "string" && code ? code : "PLUGIN_ERROR";
     }
-    function hostCall8(method, ...args) {
+    function hostCall7(method, ...args) {
       const params = args[0];
       if (ipcServer && ipcServer.isReady) {
         return ipcServer.sendRequest(method, params !== null && params !== void 0 ? params : {});
@@ -1369,7 +1369,7 @@ var require_dist = __commonJS({
         send({ jsonrpc: "2.0", id, method, params: params !== null && params !== void 0 ? params : {} });
       });
     }
-    function emit3(name, payload = null, rawPayload) {
+    function emit2(name, payload = null, rawPayload) {
       if (ipcServer && ipcServer.isReady) {
         ipcServer.sendEvent(name, payload, rawPayload);
         return;
@@ -1377,14 +1377,14 @@ var require_dist = __commonJS({
       send({ jsonrpc: "2.0", method: "plugin.event", params: { name, payload } });
     }
     function emitWorkflowEvent(turnId, event) {
-      emit3("workflow.event", { turnId, ...event });
+      emit2("workflow.event", { turnId, ...event });
     }
     function createEventCoalescer(options) {
       var _a;
       return new ipc_js_1.CoalescedEventSender({
         windowMs: options === null || options === void 0 ? void 0 : options.windowMs,
         merge: options === null || options === void 0 ? void 0 : options.merge,
-        send: (_a = options === null || options === void 0 ? void 0 : options.send) !== null && _a !== void 0 ? _a : ((name, payload, rawPayload) => emit3(name, payload, rawPayload))
+        send: (_a = options === null || options === void 0 ? void 0 : options.send) !== null && _a !== void 0 ? _a : ((name, payload, rawPayload) => emit2(name, payload, rawPayload))
       });
     }
     function log(message) {
@@ -1529,10 +1529,10 @@ var require_dist = __commonJS({
 });
 
 // src/index.ts
-var import_plugin_sdk8 = __toESM(require_dist());
+var import_plugin_sdk7 = __toESM(require_dist());
 
 // src/handlers/index.ts
-var import_plugin_sdk7 = __toESM(require_dist());
+var import_plugin_sdk6 = __toESM(require_dist());
 
 // src/runtime/netease.ts
 var import_plugin_sdk2 = __toESM(require_dist());
@@ -2104,99 +2104,10 @@ async function clearRecentSearches() {
 }
 
 // src/runtime/player.ts
-var import_plugin_sdk5 = __toESM(require_dist());
-
-// src/runtime/island.ts
 var import_plugin_sdk4 = __toESM(require_dist());
-var SETTINGS_PATH = "data://island.json";
-var SURFACE_ID = "player";
-function defaults() {
-  return {
-    enabled: true,
-    preferred: "overlay",
-    effective: "inApp",
-    lastError: "",
-    offsetTop: 8,
-    scale: 1,
-    opacity: 0.62
-  };
-}
-function clamp(value, min, max, fallback) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
-async function readSettings() {
-  try {
-    const file = await (0, import_plugin_sdk4.hostCall)("host.fs.read", { path: SETTINGS_PATH });
-    const parsed = JSON.parse(file.content);
-    return {
-      enabled: parsed.enabled !== false,
-      preferred: parsed.preferred === "inApp" ? "inApp" : "overlay",
-      effective: parsed.effective === "overlay" ? "overlay" : "inApp",
-      lastError: typeof parsed.lastError === "string" ? parsed.lastError : "",
-      offsetTop: clamp(parsed.offsetTop, 0, 200, 8),
-      scale: clamp(parsed.scale, 0.6, 1.6, 1),
-      opacity: clamp(parsed.opacity, 0.2, 1, 0.62)
-    };
-  } catch {
-    return defaults();
-  }
-}
-async function writeSettings(next) {
-  await (0, import_plugin_sdk4.hostCall)("host.fs.write", { path: SETTINGS_PATH, content: JSON.stringify(next) }).catch(
-    () => void 0
-  );
-}
-function explain(raw) {
-  if (raw.includes("OVERLAY_NOT_AUTHORIZED")) {
-    return "\u672A\u6388\u6743\u60AC\u6D6E\u7A97\uFF1A\u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u2192 \u4E91\u97F3\u4E50 \u2192 \u6743\u9650 \u2192 \u6253\u5F00\u300C\u60AC\u6D6E\u7A97\u300D";
-  }
-  if (raw.includes("OVERLAY_SYSTEM_PERMISSION_MISSING")) {
-    return "\u7F3A\u5C11\u7CFB\u7EDF\u6743\u9650\uFF1A\u8BBE\u7F6E \u2192 \u8F6F\u4EF6\u6743\u9650 \u2192 \u5141\u8BB8 AiCode\u300C\u663E\u793A\u5728\u5176\u4ED6\u5E94\u7528\u4E0A\u5C42\u300D";
-  }
-  if (raw.includes("OVERLAY_LIMIT")) return "\u60AC\u6D6E\u7A97\u6570\u91CF\u5DF2\u8FBE\u4E0A\u9650\uFF0C\u8BF7\u5148\u5173\u95ED\u5176\u5B83\u63D2\u4EF6\u7684\u6D6E\u5C42";
-  if (raw.includes("OVERLAY_NOT_FOUND")) return "\u6D6E\u5C42\u7A97\u53E3\u4E0D\u5B58\u5728\uFF0C\u5DF2\u91CD\u5EFA";
-  return raw || "\u60AC\u6D6E\u7A97\u4E0D\u53EF\u7528";
-}
-async function ensureOverlay(force = false) {
-  const settings = await readSettings();
-  if (!settings.enabled) return { mode: "inApp", error: "" };
-  if (!force && settings.effective === "inApp" && settings.lastError) {
-    return { mode: "inApp", error: settings.lastError };
-  }
-  try {
-    await (0, import_plugin_sdk4.hostCall)("host.overlay.create", {
-      surface: SURFACE_ID,
-      visibilityPolicy: "always"
-    });
-    await writeSettings({ ...settings, preferred: "overlay", effective: "overlay", lastError: "" });
-    return { mode: "overlay", error: "" };
-  } catch (error) {
-    const raw = error instanceof Error ? error.message : String(error);
-    const message = explain(raw);
-    await writeSettings({ ...settings, effective: "inApp", lastError: message });
-    return { mode: "inApp", error: message };
-  }
-}
-async function closeOverlay() {
-  await (0, import_plugin_sdk4.hostCall)("host.overlay.close", { surface: SURFACE_ID }).catch(() => void 0);
-  const settings = await readSettings();
-  await writeSettings({ ...settings, effective: "inApp" });
-}
-async function updateSettings(patch) {
-  const settings = await readSettings();
-  const next = { ...settings, ...patch };
-  await writeSettings(next);
-  if (!next.enabled) await closeOverlay();
-  return next;
-}
-var ISLAND_SURFACE = SURFACE_ID;
-
-// src/runtime/player.ts
 async function readDownloadIndex() {
   try {
-    const file = await (0, import_plugin_sdk5.hostCall)("host.fs.read", { path: "data://downloads.json" });
+    const file = await (0, import_plugin_sdk4.hostCall)("host.fs.read", { path: "data://downloads.json" });
     const parsed = JSON.parse(file.content);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -2204,7 +2115,6 @@ async function readDownloadIndex() {
   }
 }
 var STATE_PATH = "data://player.json";
-var OVERLAY_SURFACE = "player";
 function defaultState() {
   return {
     queue: [],
@@ -2254,7 +2164,7 @@ async function persist() {
     position: Math.round(state.position),
     updatedAt: Date.now()
   };
-  await (0, import_plugin_sdk5.hostCall)("host.fs.write", { path: STATE_PATH, content: JSON.stringify(payload) }).catch(
+  await (0, import_plugin_sdk4.hostCall)("host.fs.write", { path: STATE_PATH, content: JSON.stringify(payload) }).catch(
     () => void 0
   );
 }
@@ -2263,7 +2173,7 @@ async function restore() {
   if (restored) return;
   restored = true;
   try {
-    const file = await (0, import_plugin_sdk5.hostCall)("host.fs.read", { path: STATE_PATH });
+    const file = await (0, import_plugin_sdk4.hostCall)("host.fs.read", { path: STATE_PATH });
     const saved = JSON.parse(file.content);
     state.queue = Array.isArray(saved.queue) ? saved.queue : [];
     state.index = typeof saved.index === "number" ? saved.index : -1;
@@ -2276,33 +2186,15 @@ async function restore() {
   }
 }
 function emitState() {
-  (0, import_plugin_sdk5.emit)("player.state", state);
+  (0, import_plugin_sdk4.emit)("player.state", state);
 }
 async function sendToEngine(payload) {
   audioCommandSeq += 1;
-  const toOverlay = state.engine === "overlay" && state.overlayVisible;
-  const target = toOverlay ? "overlay" : "panel";
-  lastAudioCommand = { ...payload, target, seq: audioCommandSeq };
-  if (toOverlay) {
-    await (0, import_plugin_sdk5.hostCall)("host.overlay.postMessage", {
-      surface: OVERLAY_SURFACE,
-      payload: lastAudioCommand
-    }).catch(() => void 0);
-    return;
-  }
-  (0, import_plugin_sdk5.emit)("audio.command", lastAudioCommand);
+  lastAudioCommand = { ...payload, target: "panel", seq: audioCommandSeq };
+  (0, import_plugin_sdk4.emit)("audio.command", lastAudioCommand);
 }
 async function pushState() {
   emitState();
-  await pushToOverlay();
-}
-async function pushToOverlay() {
-  const settings = await readSettings().catch(() => null);
-  if (!settings || !settings.enabled || settings.effective !== "overlay") return;
-  await (0, import_plugin_sdk5.hostCall)("host.overlay.postMessage", {
-    surface: OVERLAY_SURFACE,
-    payload: { type: "player.state", state }
-  }).catch(() => void 0);
 }
 async function loadCurrent(autoplay) {
   const track = currentTrack();
@@ -2410,9 +2302,6 @@ async function applyAudioStatus(payload, from) {
     state.playing = false;
   }
   emitState();
-  if (from === "panel") {
-    await pushToOverlay();
-  }
   if (payload.ended) {
     await step(1, true);
   }
@@ -2591,34 +2480,20 @@ async function runCommand(args) {
       await persist();
       return { ok: true };
     }
-    case "overlay.open": {
-      const result = await ensureOverlay(true);
-      if (result.mode === "overlay") {
-        state.overlayVisible = true;
-        await pushState();
-      }
-      return { ok: result.mode === "overlay", message: result.error || void 0 };
-    }
-    case "overlay.close": {
-      await closeOverlay();
-      state.overlayVisible = false;
-      await pushState();
-      return { ok: true };
-    }
     default:
       return { ok: false, message: `\u672A\u77E5\u64CD\u4F5C\uFF1A${args.action}` };
   }
 }
 
 // src/runtime/download.ts
-var import_plugin_sdk6 = __toESM(require_dist());
+var import_plugin_sdk5 = __toESM(require_dist());
 var INDEX_PATH = "data://downloads.json";
 function safeName(text) {
   return text.replace(/[\\/:*?"<>|\r\n\t]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 async function readDownloads() {
   try {
-    const file = await (0, import_plugin_sdk6.hostCall)("host.fs.read", { path: INDEX_PATH });
+    const file = await (0, import_plugin_sdk5.hostCall)("host.fs.read", { path: INDEX_PATH });
     const parsed = JSON.parse(file.content);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -2626,7 +2501,7 @@ async function readDownloads() {
   }
 }
 async function writeDownloads(items) {
-  await (0, import_plugin_sdk6.hostCall)("host.fs.write", { path: INDEX_PATH, content: JSON.stringify(items) });
+  await (0, import_plugin_sdk5.hostCall)("host.fs.write", { path: INDEX_PATH, content: JSON.stringify(items) });
 }
 function resolveDownloadDir(dataDir) {
   if (!dataDir) throw new Error("\u65E0\u6CD5\u786E\u5B9A\u4E0B\u8F7D\u76EE\u5F55");
@@ -2639,7 +2514,7 @@ async function downloadTrack(track, cookie, dataDir) {
   const filename = `${safeName(track.name)} - ${safeName(track.artist)}.mp3`;
   const target = `${dir}/${filename}`;
   const command = `mkdir -p '${dir}' && curl -sS -L --max-time 120 -H 'Referer: https://music.163.com/' -o '${target}' '${resolved.url}' && stat -c %s '${target}'`;
-  const result = await (0, import_plugin_sdk6.hostCall)("host.bash", { command, timeout: 150 });
+  const result = await (0, import_plugin_sdk5.hostCall)("host.bash", { command, timeout: 150 });
   const size = Number.parseInt((_a = result.output.trim().split("\n").pop()) != null ? _a : "0", 10);
   const items = await readDownloads();
   if (result.exitCode !== 0 || !Number.isFinite(size) || size <= 0) {
@@ -2674,7 +2549,7 @@ async function removeDownload(id) {
   const items = await readDownloads();
   const target = items.find((item) => item.id === id);
   if (target == null ? void 0 : target.path) {
-    await (0, import_plugin_sdk6.hostCall)("host.fs.delete", { path: target.path }).catch(() => void 0);
+    await (0, import_plugin_sdk5.hostCall)("host.fs.delete", { path: target.path }).catch(() => void 0);
   }
   await writeDownloads(items.filter((item) => item.id !== id));
 }
@@ -2707,59 +2582,6 @@ function shellQuote(text) {
 }
 async function currentCookie() {
   return loadCookie();
-}
-var lastDataDir = "";
-async function currentDataDir() {
-  return lastDataDir || getState().dataDir || "";
-}
-async function pushIslandState() {
-  const settings = await readSettings().catch(() => null);
-  if (!settings || !settings.enabled || settings.effective !== "overlay") return;
-  await (0, import_plugin_sdk7.hostCall)("host.overlay.postMessage", {
-    surface: ISLAND_SURFACE,
-    payload: { type: "player.state", state: getState() }
-  }).catch(() => void 0);
-}
-async function pushIslandSnapshot() {
-  await pushIslandState();
-  const track = currentTrack();
-  if (!track) return;
-  try {
-    const lines = await lyric(track.id);
-    await (0, import_plugin_sdk7.hostCall)("host.overlay.postMessage", {
-      surface: ISLAND_SURFACE,
-      payload: { type: "player.lyric", lyricLines: parseLyricLines(lines.lyric) }
-    }).catch(() => void 0);
-  } catch {
-    await (0, import_plugin_sdk7.hostCall)("host.overlay.postMessage", {
-      surface: ISLAND_SURFACE,
-      payload: { type: "player.lyric", lyricLines: [] }
-    }).catch(() => void 0);
-  }
-  const library = await readLibrary();
-  await (0, import_plugin_sdk7.hostCall)("host.overlay.postMessage", {
-    surface: ISLAND_SURFACE,
-    payload: { type: "player.favorites", favorites: library.favorites.slice(0, 100) }
-  }).catch(() => void 0);
-}
-function parseLyricLines(raw) {
-  var _a;
-  const lines = [];
-  const pattern = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
-  for (const line of raw.split("\n")) {
-    pattern.lastIndex = 0;
-    const matches = [...line.matchAll(pattern)];
-    if (!matches.length) continue;
-    const text = line.replace(pattern, "").trim();
-    if (!text) continue;
-    for (const match of matches) {
-      const minutes = Number(match[1]);
-      const seconds = Number(match[2]);
-      const ms = Number((_a = match[3]) != null ? _a : 0);
-      lines.push({ time: minutes * 60 + seconds + ms / 1e3, text });
-    }
-  }
-  return lines.sort((a, b) => a.time - b.time);
 }
 var handlers = {
   // -------------------------------------------------------------------------
@@ -2900,7 +2722,7 @@ var handlers = {
     const items = await readDownloads();
     const target = items.find((item) => item.id === id && item.path);
     if (!target) throw new Error("\u6CA1\u6709\u627E\u5230\u8FD9\u4E2A\u4E0B\u8F7D\u6587\u4EF6");
-    const info = await (0, import_plugin_sdk7.hostCall)("host.fs.stat", { path: target.path });
+    const info = await (0, import_plugin_sdk6.hostCall)("host.fs.stat", { path: target.path });
     return {
       path: target.path,
       size: info.size,
@@ -2913,13 +2735,13 @@ var handlers = {
     const path = toText(args.path, 500);
     const offset = Math.max(0, toInt(args.offset));
     if (!path.startsWith("data://downloads/")) throw new Error("\u8DEF\u5F84\u4E0D\u5728\u4E0B\u8F7D\u76EE\u5F55\u5185");
-    const info = await (0, import_plugin_sdk7.hostCall)("host.fs.stat", { path });
+    const info = await (0, import_plugin_sdk6.hostCall)("host.fs.stat", { path });
     const size = info.size;
     if (!size) throw new Error("\u6587\u4EF6\u4E0D\u5B58\u5728\u6216\u4E3A\u7A7A");
     const length = Math.min(CHUNK_BYTES, Math.max(0, size - offset));
     if (length <= 0) return { base64: "", offset, size, done: true };
     const command = `dd if='${shellQuote(path)}' bs=1 skip=${offset} count=${length} 2>/dev/null | base64 -w0`;
-    const result = await (0, import_plugin_sdk7.hostCall)("host.bash", { command, timeout: 60 });
+    const result = await (0, import_plugin_sdk6.hostCall)("host.bash", { command, timeout: 60 });
     if (result.exitCode !== 0) throw new Error("\u8BFB\u53D6\u5206\u7247\u5931\u8D25");
     return {
       base64: result.output.trim(),
@@ -2981,39 +2803,13 @@ var handlers = {
   // -------------------------------------------------------------------------
   // 播放器
   // -------------------------------------------------------------------------
-  "player.command": async (args) => {
-    if (typeof args.dataDir === "string" && args.dataDir) lastDataDir = args.dataDir;
-    const result = await runCommand(args);
-    if (getState().engine === "overlay") await pushIslandSnapshot();
-    return result;
-  },
+  "player.command": async (args) => runCommand(args),
   "player.state": async () => {
     await restore();
     return getState();
   },
   /** 页面挂载后拉一次，补上启动阶段错过的 audio.command。 */
   "player.lastCommand": async () => getLastAudioCommand(),
-  // -------------------------------------------------------------------------
-  // 灵动岛
-  // -------------------------------------------------------------------------
-  "island.settings": async () => readSettings(),
-  "island.ensure": async (args) => {
-    const result = await ensureOverlay(args.force === true);
-    return result;
-  },
-  "island.update": async (args) => {
-    const patch = {};
-    if (typeof args.enabled === "boolean") patch.enabled = args.enabled;
-    if (args.preferred === "inApp" || args.preferred === "overlay") patch.preferred = args.preferred;
-    if (typeof args.offsetTop === "number") patch.offsetTop = args.offsetTop;
-    if (typeof args.scale === "number") patch.scale = args.scale;
-    if (typeof args.opacity === "number") patch.opacity = args.opacity;
-    return updateSettings(patch);
-  },
-  "island.close": async () => {
-    await closeOverlay();
-    return { ok: true };
-  },
   /**
    * 自启动：插件启用或 App 启动时由页面调用。
    * 有上次的队列与位置就重新加载当前曲目并回到该位置，
@@ -3041,40 +2837,6 @@ var handlers = {
       },
       args.from === "overlay" ? "overlay" : "panel"
     );
-    if (args.from !== "overlay") await pushIslandState();
-    return { ok: true };
-  },
-  /** 悬浮窗把交互回传给进程，再由进程推给所有已打开页面。 */
-  "overlay.message": async (args) => {
-    var _a, _b, _c;
-    const payload = (_a = args.payload) != null ? _a : {};
-    if (payload.type === "overlay.ready") {
-      await restore();
-      await pushIslandSnapshot();
-      return { ok: true };
-    }
-    if (payload.type === "overlay.closed") {
-      await closeOverlay();
-      return { ok: true };
-    }
-    if (payload.type === "player.command") {
-      const command = (_b = payload.command) != null ? _b : {};
-      const result = await runCommand({
-        ...command,
-        dataDir: await currentDataDir()
-      });
-      await pushIslandSnapshot();
-      return result;
-    }
-    if (payload.type === "player.status") {
-      await applyAudioStatus((_c = payload.status) != null ? _c : {}, "overlay");
-      return { ok: true };
-    }
-    if (payload.type === "play.at") {
-      (0, import_plugin_sdk7.emit)("overlay.action", payload);
-      return { ok: true };
-    }
-    (0, import_plugin_sdk7.emit)("overlay.action", payload);
     return { ok: true };
   }
 };
@@ -3184,6 +2946,6 @@ var tools = {
 // src/index.ts
 delete process.env.AICODE_IPC_SOCKET;
 delete process.env.AICODE_IPC_TOKEN;
-(0, import_plugin_sdk8.definePlugin)({
+(0, import_plugin_sdk7.definePlugin)({
   handlers: { ...handlers, ...tools }
 });
