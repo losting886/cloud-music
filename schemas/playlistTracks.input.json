@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer", "description": "歌单或榜单 id"}
+  },
+  "required": ["id"]
+}
