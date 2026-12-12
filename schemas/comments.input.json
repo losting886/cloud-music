@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer", "description": "歌曲 id"},
+    "limit": {"type": "integer", "description": "返回条数，默认 20，最多 50", "minimum": 1, "maximum": 50}
+  },
+  "required": ["id"]
+}
