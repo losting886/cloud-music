@@ -2142,6 +2142,8 @@ var lastPersistAt = 0;
 var PERSIST_INTERVAL_MS = 5e3;
 var lastAudioCommand = null;
 var audioCommandSeq = 0;
+var SEQ_BASE = Date.now() * 1e3 + Math.floor(Math.random() * 1e3);
+var loadToken = 0;
 function getState() {
   return state;
 }
@@ -2186,11 +2188,11 @@ async function restore() {
   }
 }
 function emitState() {
-  (0, import_plugin_sdk4.emit)("player.state", state);
+  (0, import_plugin_sdk4.emit)("player.state", { ...state, version: SEQ_BASE + audioCommandSeq });
 }
 async function sendToEngine(payload) {
   audioCommandSeq += 1;
-  lastAudioCommand = { ...payload, target: "panel", seq: audioCommandSeq };
+  lastAudioCommand = { ...payload, target: "panel", seq: SEQ_BASE + audioCommandSeq };
   (0, import_plugin_sdk4.emit)("audio.command", lastAudioCommand);
 }
 async function pushState() {
@@ -2204,6 +2206,8 @@ async function loadCurrent(autoplay) {
     await pushState();
     return;
   }
+  loadToken += 1;
+  const token = loadToken;
   state.loading = true;
   state.error = "";
   state.position = 0;
@@ -2211,6 +2215,7 @@ async function loadCurrent(autoplay) {
   await pushState();
   try {
     const resolved = await resolveSource(track);
+    if (token !== loadToken) return;
     state.url = resolved.url || resolved.path || "";
     state.loading = false;
     await pushState();
@@ -2225,6 +2230,7 @@ async function loadCurrent(autoplay) {
     });
     consecutiveErrors = 0;
   } catch (error) {
+    if (token !== loadToken) return;
     state.loading = false;
     state.playing = false;
     state.error = error instanceof Error ? error.message : "\u64AD\u653E\u5931\u8D25";
@@ -2278,7 +2284,7 @@ async function step(delta, auto = false) {
     return;
   }
   const target = delta > 0 ? nextIndex() : prevIndex();
-  if (target < 0) return;
+  if (target < 0 || target >= state.queue.length) return;
   if (state.mode === "shuffle" && delta > 0) shuffleHistory.push(state.index);
   state.index = target;
   await loadCurrent(true);
