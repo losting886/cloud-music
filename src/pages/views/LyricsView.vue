@@ -46,12 +46,6 @@
       <button class="ly-chip" :class="{ on: lyricPrefs.showRoman }" @click="toggleRoman">
         <Icon name="globe" :size="14" /> 罗马音
       </button>
-      <button class="ly-chip" :class="{ on: lyricPrefs.align === 'center' }" @click="toggleAlign">
-        <Icon name="list" :size="14" /> {{ lyricPrefs.align === 'center' ? '居中' : '左对齐' }}
-      </button>
-      <button class="ly-chip" :class="{ on: lyricPrefs.reduceMotion }" @click="toggleReduce">
-        <Icon name="sparkles" :size="14" /> 减少动效
-      </button>
       <button class="ly-chip" :class="{ on: showSpectrum }" @click="showSpectrum = !showSpectrum">
         <Icon name="waveform" :size="14" /> 频谱
       </button>
@@ -537,9 +531,6 @@ async function toggleRoman(): Promise<void> {
   await setLyricPrefs({ showRoman: !lyricPrefs.value.showRoman });
   nextTick(() => measureScroll());
 }
-async function toggleAlign(): Promise<void> {
-  await setLyricPrefs({ align: lyricPrefs.value.align === 'center' ? 'left' : 'center' });
-}
 async function toggleReduce(): Promise<void> {
   await setLyricPrefs({ reduceMotion: !lyricPrefs.value.reduceMotion });
 }
@@ -848,14 +839,17 @@ void lineDuration;
   position: relative;
   z-index: 3;
   display: flex;
+  align-items: center;
   gap: 7px;
   flex: none;
   margin-top: 12px;
-  padding: 0 22px 4px 20px;
+  padding: 0 20px 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 26px), transparent 100%);
+  -ms-overflow-style: none;
+}
+.ly-chips::-webkit-scrollbar {
+  display: none;
 }
 .ly-chip {
   display: inline-flex;

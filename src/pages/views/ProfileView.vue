@@ -113,6 +113,9 @@
       </button>
     </section>
 
+    <!-- 最近播放（QQ 音乐「我的」同款横滑卡片） -->
+    <RecentStrip />
+
     <!-- 自建歌单 -->
     <section class="section">
       <div class="sec-head">
@@ -187,7 +190,7 @@
 
     <!-- 底部信息 -->
     <footer class="profile-foot">
-      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.0 · 用代码写成的私人音乐厅
+      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.1 · 用代码写成的私人音乐厅
     </footer>
 
     <!-- 登录抽屉 -->
@@ -302,9 +305,11 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue';
+import qrcodeFactory from 'qrcode-generator';
 import Icon from '../shared/Icon.vue';
 import Cover from '../shared/Cover.vue';
 import Sheet from '../shared/Sheet.vue';
+import RecentStrip from '../shared/RecentStrip.vue';
 import { formatCount, formatDurationCN, formatFullDate, formatMonthDay } from '../shared/format';
 import type { LocalPlaylist } from '../shared/types';
 import {
@@ -375,18 +380,13 @@ const vipTone = computed(() => {
   return plan === 'plus' ? 'plus' : plan === 'trial' ? 'trial' : 'free';
 });
 
+// 静态引入二维码库（约 20 KiB，压缩后更小）：不再使用动态 import()，
+// 避免 Vite 为动态分包注入依赖 import.meta.url 的预加载垫片（需要 Chrome 64+）。
 function makeQrSvg(text: string): Promise<string> {
-  return import('qrcode-generator').then((mod) => {
-    const factory = (mod.default ?? mod) as unknown as (typeNumber: number, level: string) => {
-      addData(data: string): void;
-      make(): void;
-      createSvgTag(options: { cellSize: number; margin: number }): string;
-    };
-    const qr = factory(0, 'M');
-    qr.addData(text);
-    qr.make();
-    return qr.createSvgTag({ cellSize: 4, margin: 1 });
-  });
+  const qr = qrcodeFactory(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return Promise.resolve(qr.createSvgTag({ cellSize: 4, margin: 1 }));
 }
 
 async function startQr(): Promise<void> {

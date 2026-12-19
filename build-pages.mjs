@@ -77,6 +77,10 @@ export async function buildPluginPages(dir, options) {
       outDir: outputDir,
       emptyOutDir: true,
       target: 'es2018',
+      // 关闭 modulepreload 垫片：Vite 的垫片依赖 import.meta.url（Chrome 64+），
+      // 去掉后产物语法下限降到 Chrome 61（Android 8 出厂 WebView 即可解析），
+      // 也避免多注入一段 __vitePreload 运行时代码。
+      modulePreload: false,
       minify: options.minify === true ? 'esbuild' : false,
       rollupOptions: {
         input: Object.fromEntries(

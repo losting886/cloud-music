@@ -67,6 +67,15 @@
             <Icon :name="liked ? 'heartFill' : 'heart'" :size="20" />
           </button>
         </div>
+        <!-- 音质 / 音效 / 倍速标签行（QQ 音乐播放页同款信息层级） -->
+        <div class="pv-tags">
+          <span class="pv-tag"><i class="pv-tag-dot"></i>{{ qualityLabel }}</span>
+          <span class="pv-tag"><i class="pv-tag-dot"></i>音效 · {{ eqLabel }}</span>
+          <button class="pv-tag tappable" :class="{ on: player.rate !== 1 }" @click="showRate = true">
+            <i class="pv-tag-dot"></i>倍速 {{ player.rate === 1 ? '1.0x' : `${player.rate}x` }}
+          </button>
+          <span v-if="track.fee === 1" class="pv-tag gold"><i class="pv-tag-dot"></i>VIP 专享</span>
+        </div>
       </section>
 
       <!-- 歌词预览（两行） -->
@@ -329,6 +338,7 @@ import {
   lyricLoading,
   nextTrack,
   player,
+  prefs,
   prevTrack,
   removeFromQueue,
   seekTo,
@@ -351,6 +361,12 @@ import {
  */
 const track = currentTrack;
 const { position: smoothPosition, seeking } = useSmoothPosition();
+
+/** 音质 / 音效的中文名，与设置页保持同一套文案。 */
+const QUALITY_LABELS: Record<string, string> = { standard: '标准音质', higher: '较高音质', exhigh: '极高音质' };
+const EQ_LABELS: Record<string, string> = { flat: '原声', rock: '摇滚', pop: '流行', jazz: '爵士', classical: '古典', vocal: '人声', custom: '自定义' };
+const qualityLabel = computed(() => QUALITY_LABELS[prefs.value.quality] ?? '标准音质');
+const eqLabel = computed(() => EQ_LABELS[prefs.value.eqPreset] ?? '自定义');
 
 const showQueue = ref(false);
 const showComments = ref(false);
@@ -928,6 +944,56 @@ void showVolume;
 .pv-album-go.liked {
   color: #ff6b81;
   animation: heartbeat 0.6s var(--ease-bounce);
+}
+
+/* ---------- 音质 / 音效 / 倍速标签 ---------- */
+.pv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.pv-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+.pv-tag-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--p-glow, #a5b0ff);
+  box-shadow: 0 0 6px var(--p-primary, #6d7cff);
+}
+.pv-tag.tappable {
+  transition: transform var(--dur-2) var(--ease-spring), background var(--dur-2) ease;
+}
+.pv-tag.tappable:active {
+  transform: scale(0.94);
+}
+.pv-tag.on {
+  color: #fff;
+  background: color-mix(in srgb, var(--p-primary) 46%, rgba(255, 255, 255, 0.1));
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.pv-tag.gold {
+  color: #ffe6a8;
+  background: rgba(231, 180, 76, 0.18);
+  border-color: rgba(255, 214, 130, 0.32);
+}
+.pv-tag.gold .pv-tag-dot {
+  background: #ffd782;
+  box-shadow: 0 0 6px rgba(255, 214, 130, 0.8);
 }
 
 /* ---------- 歌词预览 ---------- */

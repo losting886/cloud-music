@@ -95,12 +95,16 @@ export function hashString(text: string): number {
   return hash >>> 0;
 }
 
-/** 给网易云图片地址追加尺寸参数，减少流量。 */
+/**
+ * 给网易云图片地址追加尺寸参数，减少流量。
+ * 宿主 CSP 的 img-src 只放行 https（不含 http:），个别接口返回的 http 封面统一升级为 https，避免被拦截成破图。
+ */
 export function sized(url: string, size: number): string {
   if (!url) return '';
   if (url.startsWith('data:') || url.startsWith('blob:')) return url;
-  if (/param=\d+y\d+/.test(url)) return url.replace(/param=\d+y\d+/, `param=${size}y${size}`);
-  return url + (url.includes('?') ? '&' : '?') + `param=${size}y${size}`;
+  const secure = url.indexOf('http://') === 0 ? `https://${url.slice(7)}` : url;
+  if (/param=\d+y\d+/.test(secure)) return secure.replace(/param=\d+y\d+/, `param=${size}y${size}`);
+  return secure + (secure.includes('?') ? '&' : '?') + `param=${size}y${size}`;
 }
 
 export function initials(name: string): string {

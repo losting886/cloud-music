@@ -206,22 +206,36 @@ export function parseLyrics(bundle: RawLyricBundle): LyricLine[] {
   if (yrcLines.length) {
     const used = new Set<number>();
     lines = yrcLines.map((line) => {
-      const hitIndex = lrcLines.findIndex((item, index) => !used.has(index) && Math.abs(item.time - line.time) <= 0.25);
+      // 逐字行附近若有同时间的 LRC 行，优先采用 LRC 文本（断句/空格更规范）；
+      // 容差收紧到 0.35s 并取最近的一条，避免把相邻行的文案张冠李戴。
+      let hitIndex = -1;
+      let hitDiff = 0.35;
+      for (let i = 0; i < lrcLines.length; i += 1) {
+        if (used.has(i)) continue;
+        const diff = Math.abs(lrcLines[i].time - line.time);
+        if (diff <= hitDiff) {
+          hitDiff = diff;
+          hitIndex = i;
+        }
+      }
       if (hitIndex >= 0) used.add(hitIndex);
       return {
         ...line,
         text: hitIndex >= 0 && lrcLines[hitIndex].text ? lrcLines[hitIndex].text : line.text
       };
     });
-    // 补上 LRC 里有、YRC 里没有的行（常见于作曲信息或间奏提示）。
+    // 补上 LRC 里有、YRC 里没有的行（常见于编曲信息或间奏提示）。
+    // 注意：YRC 与 LRC 的时间轴常有 0.3～0.8s 的漂移，同一句歌词会因此对不上；
+    // 所以这里按 1.0s 的宽窗口判断「是否已存在」，否则会把同一句歌词渲染成相邻两行。
     for (let i = 0; i < lrcLines.length; i += 1) {
       if (used.has(i)) continue;
       const item = lrcLines[i];
       if (!item.text) continue;
-      if (lines.some((line) => Math.abs(line.time - item.time) <= 0.25)) continue;
+      if (lines.some((line) => Math.abs(line.time - item.time) <= 1.0)) continue;
       lines.push({ time: item.time, duration: 0, text: item.text, words: [], trans: '', roman: '' });
     }
     lines.sort((a, b) => a.time - b.time);
+    lines = collapseDuplicates(lines);
   } else {
     lines = lrcLines
       .filter((item) => item.text)
@@ -242,7 +256,67 @@ export function parseLyrics(bundle: RawLyricBundle): LyricLine[] {
 
   attachAuxiliary(lines, bundle.translation ?? '', 'trans');
   attachAuxiliary(lines, bundle.romalrc ?? '', 'roman');
-  return lines;
+  lines = collapseDuplicates(lines);
+  return stripLeadingCredits(lines);
+}
+
+/** 归一化一行文本用于查重：去掉空白、大小写与常见标点差异。 */
+function normalizeLineText(text: string): string {
+  return text.replace(/\s+/g, '').replace(/[，。、,.!！?？~～\-—"'“”‘’()（）]/g, '').toLowerCase();
+}
+
+/**
+ * 合并 2 秒内内容几乎相同的相邻行。
+ * 正常歌曲里同一句歌词不会在 2 秒内连唱两遍；出现这种情况通常是多来源时间轴
+ * （YRC / LRC / 翻译包）重复注入。保留带逐字数据的一行，并把翻译、罗马音并回去。
+ */
+export function collapseDuplicates(lines: LyricLine[], windowSec = 2): LyricLine[] {
+  if (lines.length < 2) return lines;
+  const out: LyricLine[] = [];
+  for (const line of lines) {
+    const prev = out[out.length - 1];
+    if (prev && line.time - prev.time <= windowSec && normalizeLineText(prev.text) === normalizeLineText(line.text) && normalizeLineText(line.text)) {
+      const keepLine = line.words.length > prev.words.length ? line : prev;
+      const dropLine = keepLine === line ? prev : line;
+      const merged: LyricLine = {
+        ...keepLine,
+        time: Math.min(prev.time, line.time),
+        trans: keepLine.trans || dropLine.trans,
+        roman: keepLine.roman || dropLine.roman
+      };
+      out[out.length - 1] = merged;
+      continue;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/**
+ * 去掉歌词开头连续的制作信息行（作词 / 作曲 / 编曲 / 制作人 …）。
+ * 网易云会把这类信息按 0s、1s、2s 写进 LRC / YRC 开头，QQ 音乐等播放器不会把它们当作歌词滚动；
+ * 只裁剪开头连续段，正文中偶尔出现的「词：…」不会被误删；整首都是制作信息时原样保留。
+ */
+const CREDIT_LINE =
+  /^(作词|作曲|编曲|制作人|制作|词|曲|编|演唱|原唱|歌手|音乐总监|监制|出品人|出品方|出品|发行|发行人|录音师|录音|录音室|录音棚|混音师|混音|母带后期|母带|吉他|贝斯|鼓手|鼓|键盘|钢琴|小提琴|大提琴|中提琴|弦乐|和声|和声编写|配唱|统筹|企划|策划|总策划|宣传|宣发|封面设计|封面|OP|SP|ISRC|版权|未经许可|编曲制作|人声编辑|人声录音|后期|演奏|制作公司|制作统筹|制作助理|音乐制作|特别鸣谢|鸣谢|致谢|视觉设计|项目统筹|艺人统筹|音频编辑)\s*[:：/／]/i;
+const CREDIT_ROLE_ONLY = /^(男|女|合|齐|独|童|伴|众人|合唱|旁白|念白|童声)$/;
+const CREDIT_GENERIC = /^([^\s:：\-—/／]{1,10}|[A-Za-z][A-Za-z /&.'-]{1,26})\s*[:：]/;
+
+/** 判断一行是否为制作信息（词曲编录混等 staff 名单），而不是要滚动的歌词。 */
+function isCreditText(text: string): boolean {
+  const clean = text.trim().replace(/^\[[^\]]*]\s*/, '');
+  if (!clean) return false;
+  if (CREDIT_LINE.test(clean)) return true;
+  const hit = CREDIT_GENERIC.exec(clean);
+  if (hit && !CREDIT_ROLE_ONLY.test(hit[1].trim())) return true;
+  return false;
+}
+
+export function stripLeadingCredits(lines: LyricLine[]): LyricLine[] {
+  let start = 0;
+  while (start < lines.length && isCreditText(lines[start].text)) start += 1;
+  if (start === 0 || start >= lines.length) return lines;
+  return lines.slice(start);
 }
 
 /**

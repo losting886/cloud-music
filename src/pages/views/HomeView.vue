@@ -18,6 +18,23 @@
       </button>
     </header>
 
+    <!-- 搜索条（QQ 音乐首页式） -->
+    <button class="home-search" aria-label="搜索歌曲、歌手、专辑" @click="openSearch()">
+      <span class="home-search-ico"><Icon name="search" :size="18" :stroke-width="2.4" /></span>
+      <span class="home-search-text">搜索歌曲、歌手、专辑</span>
+      <span class="home-search-hot"><Icon name="fire" :size="13" /> 热搜</span>
+    </button>
+
+    <!-- 会员横幅（QQ 音乐首页同款会员促销条） -->
+    <button class="vip-strip" :class="{ active: vip?.active }" @click="go('vip')">
+      <span class="vip-strip-ico"><Icon name="crown" :size="18" /></span>
+      <span class="vip-strip-copy">
+        <b class="ellipsis">{{ vipStripTitle }}</b>
+        <small class="ellipsis">{{ vipStripSub }}</small>
+      </span>
+      <span class="vip-strip-go">{{ vip?.active ? '查看权益' : '立即开通' }}<Icon name="chevronRight" :size="13" /></span>
+    </button>
+
     <!-- Hero：每日推荐 -->
     <section class="hero" :class="{ 'is-loading': loading }">
       <div class="hero-blob hero-blob-a"></div>
@@ -65,6 +82,9 @@
         <Icon name="chevronRight" :size="16" class="quick-arrow" />
       </button>
     </section>
+
+    <!-- 最近播放（QQ 音乐同款横滑卡片） -->
+    <RecentStrip />
 
     <!-- 常用功能宫格（QQ 音乐式八宫格） -->
     <section class="fn-grid">
@@ -206,7 +226,8 @@ import { computed, onMounted, ref } from 'vue';
 import Icon from '../shared/Icon.vue';
 import Cover from '../shared/Cover.vue';
 import TrackRow from '../shared/TrackRow.vue';
-import { formatCount, formatMonthDay, greeting, weekdayCN } from '../shared/format';
+import RecentStrip from '../shared/RecentStrip.vue';
+import { formatCount, formatFullDate, formatMonthDay, greeting, weekdayCN } from '../shared/format';
 import type { PlaylistRef, Track } from '../shared/types';
 import {
   currentId,
@@ -250,7 +271,7 @@ const loading = ref(false);
 const dateLine = computed(() => `${formatMonthDay(Date.now())} · ${weekdayCN(Date.now())} · 云音乐极光`);
 const hello = computed(() => {
   const h = greeting();
-  const tail: Record<string, string> = { 早上好: '，开启元气一天', 上午好: '，来点好听的', 中午好: '，午间小憩一下', 下午好: '，给下午充充电', 晚上好: '，放松一下吧', 夜深了: '，轻声听一会儿' };
+  const tail: Record<string, string> = { 早上好: '，元气满满', 上午好: '，听点好的', 中午好: '，午间小憩', 下午好: '，充充电', 晚上好: '，放松一下', 夜深了: '，轻声慢听' };
   return (h + (tail[h] ?? '')) as string;
 }).value;
 
@@ -333,6 +354,16 @@ const vipShort = computed(() => {
   return '开通会员';
 });
 
+const vipStripTitle = computed(() =>
+  vip.value?.active ? `${vip.value.planLabel} · 极光畅听生效中` : '黑胶会员 · 畅听无损与 VIP 专享'
+);
+const vipStripSub = computed(() => {
+  const v = vip.value;
+  if (!v) return '每日签到攒积分 · 成长等级与专属权益';
+  if (v.active) return `有效期至 ${formatFullDate(v.expiresAt)} · 剩余 ${v.daysLeft} 天 · ${v.levelLabel}`;
+  return `新用户可领 ${v.trialDays} 天畅听体验 · 签到攒积分`;
+});
+
 let feedCache: HomeFeed | null = null;
 
 async function reload(force = false): Promise<void> {
@@ -391,11 +422,14 @@ defineExpose({ reload, player });
 <style scoped>
 .home-title {
   margin: 4px 0 0;
-  font-size: 27px;
+  font-size: 24px;
   font-weight: 900;
   letter-spacing: -0.03em;
-  line-height: 1.18;
+  line-height: 1.22;
   color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .home-title .wave {
   display: inline-block;
@@ -428,6 +462,63 @@ defineExpose({ reload, player });
 }
 .vip-chip:active {
   transform: scale(0.92) rotate(-2deg);
+}
+
+/* 搜索条：胶囊玻璃质感，左侧放大镜 + 占位文案 + 右侧热搜入口 */
+.home-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 46px;
+  padding: 0 8px 0 10px;
+  border-radius: 17px;
+  text-align: left;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-xs);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  transition: transform var(--dur-2) var(--ease-spring), border-color var(--dur-2) ease, box-shadow var(--dur-2) ease;
+}
+.home-search:active {
+  transform: scale(0.985);
+  border-color: color-mix(in srgb, var(--p-primary) 34%, var(--line));
+}
+.home-search-ico {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 11px;
+  color: var(--p-primary);
+  background: color-mix(in srgb, var(--p-primary) 12%, transparent);
+}
+.home-search-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home-search-hot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #c2410c;
+  background: linear-gradient(120deg, rgba(255, 138, 91, 0.2), rgba(255, 94, 122, 0.16));
 }
 
 /* Hero */
@@ -969,6 +1060,97 @@ defineExpose({ reload, player });
   }
   50% {
     transform: translateY(-3px);
+  }
+}
+
+/* ---------- 会员促销条 ---------- */
+.vip-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 56px;
+  margin-top: 12px;
+  padding: 0 10px 0 12px;
+  border-radius: 18px;
+  text-align: left;
+  overflow: hidden;
+  color: #5a3a06;
+  background: linear-gradient(112deg, #fff4d6 0%, #ffe3a6 48%, #ffd0c2 100%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 22px rgba(224, 164, 48, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+.vip-strip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.55) 46%, transparent 62%);
+  background-size: 240% 100%;
+  animation: vipStripShine 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.vip-strip:active {
+  transform: scale(0.985);
+}
+.vip-strip.active {
+  color: #4a2f05;
+  background: linear-gradient(112deg, #ffe9b0 0%, #ffd27a 52%, #ffbe9c 100%);
+}
+.vip-strip-ico {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #ffcb5c, #e8961f);
+  box-shadow: 0 4px 12px rgba(216, 144, 26, 0.42);
+}
+.vip-strip-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: relative;
+  z-index: 1;
+}
+.vip-strip-copy b {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.vip-strip-copy small {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+.vip-strip-go {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  height: 28px;
+  padding: 0 6px 0 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(120deg, #f0a629, #e07d1a);
+  box-shadow: 0 4px 10px rgba(214, 128, 22, 0.36);
+}
+@keyframes vipStripShine {
+  0%,
+  62% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
   }
 }
 </style>

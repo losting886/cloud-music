@@ -1,18 +1,205 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-surface="panel">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>云音乐</title>
   <link rel="stylesheet" href="/__aicode/theme.css">
   <link rel="stylesheet" href="/__aicode/ui.css">
-  <script type="module" crossorigin src="./assets/panel-DO7_3_ST.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/lyrics-LxEJYwDM.js">
-  <link rel="stylesheet" crossorigin href="./assets/lyrics-DgISoWKQ.css">
-  <link rel="stylesheet" crossorigin href="./assets/panel-D6vX9q43.css">
+  <style>
+    /* 启动护盾（Aurora Boot Shield）：只用最基础的 CSS，不依赖任何外部样式或脚本。
+       正常挂载后由面板脚本移除；脚本失败或超时时会变成可重试的诊断卡片，保证任何情况下都不出现纯白页面。 */
+    html, body { margin: 0; height: 100%; background: #f5f6fb; }
+    @media (prefers-color-scheme: dark) { html, body { background: #0b0d17; } }
+    #aurora-boot {
+      position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 2147483000;
+      display: -webkit-flex; display: flex;
+      -webkit-flex-direction: column; flex-direction: column;
+      -webkit-align-items: center; align-items: center;
+      -webkit-justify-content: center; justify-content: center;
+      padding: 28px; box-sizing: border-box; text-align: center;
+      font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      color: #12142a; background: #f5f6fb;
+      background: radial-gradient(120% 78% at 18% 0%, #e6e9ff 0%, #f5f6fb 56%, #f5f6fb 100%);
+      -webkit-transition: opacity 0.3s ease; transition: opacity 0.3s ease;
+    }
+    @media (prefers-color-scheme: dark) {
+      #aurora-boot { color: #f2f4ff; background: #0b0d17; background: radial-gradient(120% 78% at 18% 0%, #1c2048 0%, #0b0d17 58%); }
+    }
+    html[data-boot='done'] #aurora-boot { opacity: 0; pointer-events: none; }
+    html[data-boot='error'] #aurora-boot .ab-loading { display: none; }
+    html[data-boot='error'] #aurora-boot .ab-error { display: block; }
+    .ab-logo { position: relative; width: 96px; height: 96px; margin-bottom: 22px; }
+    .ab-logo i {
+      position: absolute; left: 0; top: 0; width: 96px; height: 96px; border-radius: 30px;
+      background: linear-gradient(135deg, #5b6cf9 0%, #8b5cf6 58%, #ff8a5b 100%);
+      box-shadow: 0 18px 40px rgba(91, 108, 249, 0.32);
+      display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;
+      -webkit-animation: abPulse 1.8s ease-in-out infinite; animation: abPulse 1.8s ease-in-out infinite;
+    }
+    .ab-logo svg { width: 52px; height: 52px; display: block; }
+    .ab-logo b {
+      position: absolute; left: -12px; top: -12px; right: -12px; bottom: -12px; border-radius: 42px;
+      border: 2px solid rgba(110, 124, 255, 0.28);
+      -webkit-animation: abRing 1.8s ease-out infinite; animation: abRing 1.8s ease-out infinite;
+    }
+    .ab-title { font-size: 21px; font-weight: 700; letter-spacing: 0.02em; }
+    .ab-sub { margin-top: 8px; font-size: 13px; opacity: 0.62; }
+    .ab-dots { margin-top: 18px; font-size: 0; }
+    .ab-dots span {
+      display: inline-block; width: 7px; height: 7px; margin: 0 4px; border-radius: 50%; background: #6d7cff;
+      -webkit-animation: abDot 1.2s ease-in-out infinite; animation: abDot 1.2s ease-in-out infinite;
+    }
+    .ab-dots span:nth-child(2) { -webkit-animation-delay: 0.15s; animation-delay: 0.15s; }
+    .ab-dots span:nth-child(3) { -webkit-animation-delay: 0.3s; animation-delay: 0.3s; }
+    .ab-error { display: none; width: 100%; max-width: 340px; }
+    .ab-error h2 { margin: 0 0 10px; font-size: 17px; color: inherit; }
+    .ab-error p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; opacity: 0.72; }
+    .ab-error pre {
+      margin: 0 0 16px; padding: 10px 12px; border-radius: 12px; background: rgba(18, 20, 42, 0.06);
+      font-size: 11px; line-height: 1.55; text-align: left; white-space: pre-wrap; word-break: break-all;
+      max-height: 150px; overflow: auto; font-family: ui-monospace, Menlo, Consolas, monospace; color: inherit;
+    }
+    @media (prefers-color-scheme: dark) { .ab-error pre { background: rgba(255, 255, 255, 0.08); } }
+    .ab-actions { display: -webkit-flex; display: flex; -webkit-justify-content: center; justify-content: center; }
+    .ab-btn {
+      -webkit-appearance: none; appearance: none; border: 0; height: 42px; padding: 0 22px; margin: 0 5px;
+      border-radius: 999px; font-size: 14px; font-weight: 700; font-family: inherit; line-height: 42px;
+      background: linear-gradient(135deg, #5b6cf9, #8b5cf6); color: #fff; box-shadow: 0 8px 20px rgba(91, 108, 249, 0.3);
+    }
+    .ab-btn.ghost { background: rgba(18, 20, 42, 0.07); color: inherit; box-shadow: none; }
+    @media (prefers-color-scheme: dark) { .ab-btn.ghost { background: rgba(255, 255, 255, 0.1); } }
+    @-webkit-keyframes abPulse { 0%, 100% { -webkit-transform: scale(1); transform: scale(1); } 50% { -webkit-transform: scale(1.06); transform: scale(1.06); } }
+    @keyframes abPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    @-webkit-keyframes abRing { 0% { -webkit-transform: scale(0.92); transform: scale(0.92); opacity: 0.9; } 100% { -webkit-transform: scale(1.22); transform: scale(1.22); opacity: 0; } }
+    @keyframes abRing { 0% { transform: scale(0.92); opacity: 0.9; } 100% { transform: scale(1.22); opacity: 0; } }
+    @-webkit-keyframes abDot { 0%, 100% { -webkit-transform: translateY(0); transform: translateY(0); opacity: 0.35; } 50% { -webkit-transform: translateY(-5px); transform: translateY(-5px); opacity: 1; } }
+    @keyframes abDot { 0%, 100% { transform: translateY(0); opacity: 0.35; } 50% { transform: translateY(-5px); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .ab-logo i, .ab-logo b, .ab-dots span { -webkit-animation: none; animation: none; } }
+  </style>
+  <script type="module" crossorigin src="./assets/panel-ito1QomF.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/lyrics-CDVqY58s.css">
+  <link rel="stylesheet" crossorigin href="./assets/panel-sRzeDo5H.css">
 </head>
 <body>
+  <div id="aurora-boot" role="status" aria-live="polite">
+    <div class="ab-loading">
+      <div class="ab-logo">
+        <b></b>
+        <i><svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6.5l10-2v11"/><circle cx="6.5" cy="18" r="2.6" fill="#ffffff" stroke="none"/><circle cx="16.5" cy="15.5" r="2.6" fill="#ffffff" stroke="none"/></svg></i>
+      </div>
+      <div class="ab-title">云音乐 · 极光</div>
+      <div class="ab-sub">正在唤醒极光…</div>
+      <div class="ab-dots"><span></span><span></span><span></span></div>
+    </div>
+    <div class="ab-error">
+      <h2>页面没有正常启动</h2>
+      <p id="ab-error-tip">已收集到以下信息，可以重试一次；如果仍然失败，请把诊断信息反馈给开发者。</p>
+      <pre id="ab-error-log">暂无错误详情</pre>
+      <div class="ab-actions">
+        <button class="ab-btn" id="ab-retry" type="button">重新加载</button>
+        <button class="ab-btn ghost" id="ab-copy" type="button">复制诊断</button>
+      </div>
+    </div>
+  </div>
   <div id="app"></div>
+  <script>
+    (function () {
+      var doc = document;
+      var html = doc.documentElement;
+      var errors = [];
+      var finished = false;
+      var boot = doc.getElementById('aurora-boot');
+      var logEl = doc.getElementById('ab-error-log');
+      var tipEl = doc.getElementById('ab-error-tip');
+
+      function renderLog() {
+        if (logEl) logEl.textContent = errors.length ? errors.join('\n') : '启动脚本没有回报任何错误（可能被系统拦截或执行超时）';
+      }
+      function pushError(text) {
+        if (!text) return;
+        text = String(text).replace(/\s+/g, ' ').slice(0, 220);
+        for (var i = 0; i < errors.length; i++) { if (errors[i] === text) return; }
+        if (errors.length >= 6) errors.shift();
+        errors.push(text);
+        renderLog();
+      }
+      function showError(tip) {
+        if (finished) return;
+        html.setAttribute('data-boot', 'error');
+        if (tipEl && tip) tipEl.textContent = tip;
+        renderLog();
+      }
+
+      window.__auroraBootPush = pushError;
+      window.__auroraBootFail = function (err) {
+        var msg = err && err.message ? err.message : String(err || '');
+        pushError('boot: ' + msg);
+        showError('页面在启动时遇到错误，可以点击「重新加载」重试。');
+      };
+      window.__auroraBootDone = function () {
+        if (finished) return;
+        finished = true;
+        window.__auroraMounted = true;
+        html.setAttribute('data-boot', 'done');
+        setTimeout(function () { if (boot && boot.parentNode) boot.parentNode.removeChild(boot); }, 380);
+      };
+
+      window.addEventListener('error', function (event) {
+        if (finished) return;
+        var target = event && event.target;
+        if (target && target !== window && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+          pushError('资源加载失败: ' + (target.src || target.href || target.tagName));
+        } else {
+          var where = event && event.filename ? ' @' + String(event.filename).split('/').pop() + ':' + event.lineno + ':' + event.colno : '';
+          pushError((event && event.message ? event.message : '未知脚本错误') + where);
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (event) {
+        if (finished) return;
+        var reason = event && event.reason;
+        pushError('Promise 未处理: ' + (reason && reason.message ? reason.message : String(reason)));
+      });
+
+      // ES Module 能力探测：Android 8 出厂 WebView（低于 Chrome 61）会走到这里，直接给出可执行的指引。
+      var probe = doc.createElement('script');
+      if (!('noModule' in probe)) {
+        pushError('当前系统 WebView 不支持 ES Module');
+        showError('当前系统 WebView 版本过低，无法运行本插件页面。请在应用商店更新「Android System WebView」后重新加载。');
+        return;
+      }
+
+      setTimeout(function () {
+        if (finished) return;
+        if (errors.length) showError('页面在 5 秒内没有完成启动，已收集到以下信息。');
+        else showError('页面在 5 秒内没有完成启动（可能仍在加载资源，或系统 WebView 版本过低）。');
+      }, 5000);
+
+      var retry = doc.getElementById('ab-retry');
+      if (retry) retry.onclick = function () { try { location.reload(); } catch (e) { location.href = location.href; } };
+      var copy = doc.getElementById('ab-copy');
+      if (copy) copy.onclick = function () {
+        var text = 'Cloud Music Aurora diag\nurl=' + location.pathname + location.search +
+          '\nua=' + navigator.userAgent +
+          '\nvue=' + (window.Vue && window.Vue.version ? window.Vue.version : 'missing') +
+          '\nbridge=' + (!!window.__aicodeBridge) +
+          '\naicode=' + (!!window.aicode) +
+          '\nerrors:\n' + (errors.join('\n') || '(none)');
+        var ta = doc.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', 'readonly');
+        ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+        doc.body.appendChild(ta); ta.select();
+        var ok = false;
+        try { ok = doc.execCommand('copy'); } catch (e) {}
+        if (!ok && navigator.clipboard && navigator.clipboard.writeText) {
+          try { navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+        }
+        doc.body.removeChild(ta);
+        copy.textContent = ok ? '已复制' : '复制失败';
+        setTimeout(function () { copy.textContent = '复制诊断'; }, 1600);
+      };
+    })();
+  </script>
   <script src="/__aicode/vue.global.prod.js"></script>
   <script src="/__aicode/aicode-ui-vue.js"></script>
   <script src="/__aicode/aicode.js"></script>

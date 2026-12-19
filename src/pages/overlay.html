@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-surface="overlay">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,10 +14,67 @@
       overflow: hidden;
       background: transparent;
     }
+    /* 悬浮窗的错误护盾：平时完全透明不占视觉，只有启动失败时才出现一枚可点击重试的小药丸。 */
+    #aurora-boot { display: none; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 2147483000; align-items: center; justify-content: center; -webkit-align-items: center; -webkit-justify-content: center; background: transparent; }
+    html[data-boot='error'] #aurora-boot { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; }
+    #aurora-boot .ab-pill {
+      display: inline-block; max-width: 92%; padding: 10px 16px; border-radius: 18px;
+      background: rgba(14, 16, 30, 0.86); color: #ffffff;
+      font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      font-size: 12px; line-height: 1.5; text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
   </style>
 </head>
 <body>
   <div id="app"></div>
+  <div id="aurora-boot" role="status" aria-live="polite">
+    <button class="ab-pill" id="ab-retry" type="button">悬浮歌词没有正常启动 · 点此重试</button>
+  </div>
+  <script>
+    (function () {
+      var doc = document;
+      var html = doc.documentElement;
+      var errors = [];
+      var finished = false;
+      function pushError(text) {
+        if (!text || errors.length >= 4) return;
+        errors.push(String(text).replace(/\s+/g, ' ').slice(0, 180));
+      }
+      window.__auroraBootPush = pushError;
+      window.__auroraBootFail = function (err) {
+        pushError(err && err.message ? err.message : String(err || ''));
+        if (!finished) html.setAttribute('data-boot', 'error');
+      };
+      window.__auroraBootDone = function () {
+        if (finished) return;
+        finished = true;
+        window.__auroraMounted = true;
+        html.setAttribute('data-boot', 'done');
+      };
+      window.addEventListener('error', function (event) {
+        if (finished) return;
+        var target = event && event.target;
+        if (target && target !== window && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+          pushError('资源加载失败: ' + (target.src || target.href || target.tagName));
+        } else {
+          pushError(event && event.message ? event.message : '未知脚本错误');
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (event) {
+        if (finished) return;
+        var reason = event && event.reason;
+        pushError(reason && reason.message ? reason.message : String(reason));
+      });
+      var probe = doc.createElement('script');
+      if (!('noModule' in probe)) { html.setAttribute('data-boot', 'error'); return; }
+      setTimeout(function () {
+        if (!finished) html.setAttribute('data-boot', 'error');
+      }, 6000);
+      var retry = doc.getElementById('ab-retry');
+      if (retry) retry.onclick = function () { try { location.reload(); } catch (e) { location.href = location.href; } };
+    })();
+  </script>
   <script src="/__aicode/vue.global.prod.js"></script>
   <script src="/__aicode/aicode.js"></script>
   <script type="module" src="./overlay.ts"></script>

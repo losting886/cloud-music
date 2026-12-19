@@ -164,7 +164,10 @@ const imageCache = new Map<string, HTMLImageElement | 'failed'>();
 const paletteCache = new Map<string, Palette>();
 const MAX_CACHE = 80;
 
-function loadImage(url: string): Promise<HTMLImageElement | null> {
+function loadImage(rawUrl: string): Promise<HTMLImageElement | null> {
+  // 与封面组件保持一致：http 图片升级为 https，否则会被宿主 CSP（img-src 不含 http:）拦截导致取色失败。
+  const url = rawUrl.indexOf('http://') === 0 ? `https://${rawUrl.slice(7)}` : rawUrl;
+  if (!url) return Promise.resolve(null);
   const cached = imageCache.get(url);
   if (cached === 'failed') return Promise.resolve(null);
   if (cached) return Promise.resolve(cached);

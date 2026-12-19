@@ -356,8 +356,13 @@ onMounted(async () => {
   window.addEventListener('aurora:track-menu', onTrackMenuEvent as EventListener);
   window.addEventListener('aurora:add-to-playlist', onAddToPlaylistEvent as EventListener);
 
-  await initStore();
-  await syncLastCommand();
+  try {
+    await initStore();
+    await syncLastCommand();
+  } catch (error) {
+    // 首屏数据初始化失败时页面骨架仍可交互，记录日志便于定位而不是抛成未处理异常。
+    console.error('[aurora] init failed:', error);
+  }
 });
 
 onUnmounted(() => {

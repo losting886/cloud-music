@@ -32,8 +32,24 @@ import { vibrate } from './format';
 // 桥
 // ---------------------------------------------------------------------------
 
+/** 宿主注入的页面桥（/__aicode/aicode.js）。用 window 上的安全查找代替裸全局，脚本缺失时给出可读错误而不是 ReferenceError。 */
+interface PageBridge {
+  invoke?: <R>(handler: string, args?: Record<string, unknown>) => Promise<R>;
+  context?: () => Promise<Record<string, unknown>>;
+  events?: { on?: (handler: (event: { name?: string; payload?: unknown }) => void) => () => void };
+}
+
+function pageBridge(): PageBridge | null {
+  const value = (window as unknown as { aicode?: PageBridge }).aicode;
+  return value && typeof value === 'object' ? value : null;
+}
+
 export async function invoke<T>(handler: string, args: Record<string, unknown> = {}): Promise<T> {
-  return aicode.invoke<T>(handler, args);
+  const bridge = pageBridge();
+  if (!bridge || typeof bridge.invoke !== 'function') {
+    throw new Error('页面桥尚未就绪，请关闭后重新打开插件');
+  }
+  return bridge.invoke<T>(handler, args);
 }
 
 /** 已解析到的当前页面上下文（供歌单/下载等需要 dataDir 的能力使用）。 */
@@ -793,8 +809,9 @@ export async function initStore(): Promise<void> {
   initialized = true;
 
   try {
-    const context = await aicode.context();
-    if ('dataDir' in context && context.dataDir) {
+    const bridge = pageBridge();
+    const context = (await bridge?.context?.()) ?? {};
+    if ('dataDir' in context && typeof context.dataDir === 'string' && context.dataDir) {
       dataDir.value = context.dataDir;
       patchState({ dataDir: context.dataDir });
     }
@@ -808,21 +825,29 @@ export async function initStore(): Promise<void> {
     // 上下文拿不到时仍可运行（例如纯浏览器预览）。
   }
 
-  await refreshLibrary();
+  try {
+    await refreshLibrary();
+  } catch {
+    // refreshLibrary 内部已兜底，这里再保一层，避免首屏初始化中断。
+  }
   applyTheme();
 
-  offEvents = aicode.events.on((event) => {
-    if (event.name === 'player.state') {
-      const incoming = event.payload as unknown as Partial<PlayerState>;
-      if (incoming && typeof incoming === 'object') {
-        player.value = { ...emptyPlayer(), ...player.value, ...incoming };
+  try {
+    offEvents = pageBridge()?.events?.on?.((event) => {
+      if (event.name === 'player.state') {
+        const incoming = event.payload as unknown as Partial<PlayerState>;
+        if (incoming && typeof incoming === 'object') {
+          player.value = { ...emptyPlayer(), ...player.value, ...incoming };
+        }
+      } else if (event.name === 'audio.command') {
+        acceptCommand(event.payload as unknown as IncomingCommand);
+      } else if (event.name === 'overlay.action') {
+        handleOverlayAction(event.payload as unknown as { type?: string; payload?: Record<string, unknown> });
       }
-    } else if (event.name === 'audio.command') {
-      acceptCommand(event.payload as unknown as IncomingCommand);
-    } else if (event.name === 'overlay.action') {
-      handleOverlayAction(event.payload as unknown as { type?: string; payload?: Record<string, unknown> });
-    }
-  });
+    }) ?? null;
+  } catch {
+    // 事件订阅失败不影响首屏渲染。
+  }
 
   // 曲目变化：歌词 + 封面取色 + 喜欢状态检查，三件事并行走。
   watch(

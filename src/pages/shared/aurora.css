@@ -180,12 +180,10 @@ body {
   overscroll-behavior: none;
 }
 
-/* 后台暂停装饰动画：减少不可见时的合成开销，回前台自动继续。 */
-html[data-app-hidden='true'] *,
-html[data-app-hidden='true'] *::before,
-html[data-app-hidden='true'] *::after {
-  animation-play-state: paused !important;
-}
+/* 说明：这里曾经在页面不可见时用 animation-play-state: paused 暂停全部动画。
+   但某些 WebView 里页面首帧的 visibilityState 可能短暂为 hidden，带 `both` 填充的入场动画
+   被暂停在 opacity:0 帧，导致整页内容不可见。隐藏时的动画节流交给宿主 webView.onPause() 与
+   系统的合成器节流处理，不再用全局 CSS 暂停。 */
 html[data-surface='panel'], html[data-surface='panel'] body {
   background: var(--bg);
 }
