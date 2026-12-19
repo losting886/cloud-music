@@ -4,8 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>悬浮歌词</title>
-  <link rel="stylesheet" href="/__aicode/theme.css">
-  <link rel="stylesheet" href="/__aicode/ui.css">
   <style>
     html, body, #app {
       margin: 0;
@@ -25,9 +23,9 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
     }
   </style>
-  <script type="module" crossorigin src="./assets/overlay-ChSXI8pq.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/lyrics-CDVqY58s.css">
-  <link rel="stylesheet" crossorigin href="./assets/overlay-BRExL8UK.css">
+  <script type="module" crossorigin src="./assets/overlay-DnBCfMvb.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/lyrics-DSaK2fmE.css">
+  <link rel="stylesheet" crossorigin href="./assets/overlay-1q0m9eSl.css">
 </head>
 <body>
   <div id="app"></div>
@@ -46,8 +44,15 @@
       }
       window.__auroraBootPush = pushError;
       window.__auroraBootFail = function (err) {
-        pushError(err && err.message ? err.message : String(err || ''));
-        if (!finished) html.setAttribute('data-boot', 'error');
+        finished = false;
+        var msg = err && err.message ? err.message : String(err || '');
+        pushError(msg);
+        var retryEl = doc.getElementById('ab-retry');
+        if (retryEl) {
+          retryEl.textContent = '悬浮歌词没有正常启动 · 点此重试';
+          retryEl.setAttribute('title', msg || 'overlay boot failed');
+        }
+        html.setAttribute('data-boot', 'error');
       };
       window.__auroraBootDone = function () {
         if (finished) return;
@@ -78,7 +83,5 @@
       if (retry) retry.onclick = function () { try { location.reload(); } catch (e) { location.href = location.href; } };
     })();
   </script>
-  <script src="/__aicode/vue.global.prod.js"></script>
-  <script src="/__aicode/aicode.js"></script>
 </body>
 </html>

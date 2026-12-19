@@ -7,7 +7,7 @@
           <span class="kicker-dot"></span>
           {{ dateLine }}
         </div>
-        <h1 class="home-title">{{ hello }}<span class="wave"><Icon name="sparkles" :size="24" /></span></h1>
+        <h1 class="home-title">{{ hello }}<span class="wave"><Icon name="sparkles" :size="19" /></span></h1>
       </div>
       <button class="icon-btn filled" aria-label="搜索" @click="openSearch()">
         <Icon name="search" :size="21" />
@@ -349,9 +349,10 @@ function runFeature(id: string): void {
 const vipShort = computed(() => {
   const v = vip.value;
   if (!v) return '会员';
-  if (v.plan === 'plus') return '畅听 Plus';
-  if (v.plan === 'trial') return `体验 ${v.daysLeft} 天`;
-  return '开通会员';
+  if (!v.active) return '开通会员';
+  if (v.plan === 'plus') return 'Plus';
+  if (v.plan === 'trial') return '体验中';
+  return '黑胶';
 });
 
 const vipStripTitle = computed(() =>
@@ -422,9 +423,9 @@ defineExpose({ reload, player });
 <style scoped>
 .home-title {
   margin: 4px 0 0;
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 900;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1.22;
   color: var(--ink);
   white-space: nowrap;

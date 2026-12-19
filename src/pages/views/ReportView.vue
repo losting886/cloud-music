@@ -200,6 +200,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { hostBridge } from '../shared/host';
 import Icon from '../shared/Icon.vue';
 import Cover from '../shared/Cover.vue';
 import { formatCount } from '../shared/format';
@@ -437,9 +438,9 @@ async function copyShare(): Promise<void> {
   ].filter(Boolean);
   const text = lines.join('\n');
   try {
-    const api = (aicode as unknown as { share?: { text?: (value: string, options?: { title?: string }) => Promise<unknown> } }).share;
-    if (api?.text) await api.text(text, { title: '分享听歌周报' });
-    else if ((aicode as unknown as { clipboard?: { write?: (v: string) => Promise<unknown> } }).clipboard?.write) await aicode.clipboard.write(text);
+    const bridge = hostBridge();
+    if (bridge?.share?.text) await bridge.share.text(text, { title: '分享听歌周报' });
+    else if (bridge?.clipboard?.write) await bridge.clipboard.write(text);
     toast('听歌周报已生成，去分享吧', 'share', 'success');
   } catch {
     toast('复制失败，请重试', 'warning', 'error');

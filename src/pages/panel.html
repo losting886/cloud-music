@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>云音乐</title>
-  <link rel="stylesheet" href="/__aicode/theme.css">
-  <link rel="stylesheet" href="/__aicode/ui.css">
   <style>
     /* 启动护盾（Aurora Boot Shield）：只用最基础的 CSS，不依赖任何外部样式或脚本。
-       正常挂载后由面板脚本移除；脚本失败或超时时会变成可重试的诊断卡片，保证任何情况下都不出现纯白页面。 */
+       正常挂载并自检通过后淡出；脚本失败、渲染异常、资源缺失或超时时变成可重试的诊断卡片，
+       保证任何情况下都不出现纯白/纯底色页面。
+       注意：页面不再引用 /__aicode/theme.css、ui.css、vue.global.prod.js 等宿主资源——
+       Vue 已打进页面包，宿主桥 aicode.js 由脚本动态加载，缺失也不会阻塞渲染。 */
     html, body { margin: 0; height: 100%; background: #f5f6fb; }
     @media (prefers-color-scheme: dark) { html, body { background: #0b0d17; } }
     #aurora-boot {
@@ -58,7 +59,8 @@
     .ab-error pre {
       margin: 0 0 16px; padding: 10px 12px; border-radius: 12px; background: rgba(18, 20, 42, 0.06);
       font-size: 11px; line-height: 1.55; text-align: left; white-space: pre-wrap; word-break: break-all;
-      max-height: 150px; overflow: auto; font-family: ui-monospace, Menlo, Consolas, monospace; color: inherit;
+      max-height: 180px; overflow: auto; font-family: ui-monospace, Menlo, Consolas, monospace; color: inherit;
+      -webkit-overflow-scrolling: touch;
     }
     @media (prefers-color-scheme: dark) { .ab-error pre { background: rgba(255, 255, 255, 0.08); } }
     .ab-actions { display: -webkit-flex; display: flex; -webkit-justify-content: center; justify-content: center; }
@@ -106,23 +108,34 @@
       var html = doc.documentElement;
       var errors = [];
       var finished = false;
-      var boot = doc.getElementById('aurora-boot');
       var logEl = doc.getElementById('ab-error-log');
       var tipEl = doc.getElementById('ab-error-tip');
 
+      function envInfo() {
+        var ua = '';
+        try { ua = navigator.userAgent || ''; } catch (e) {}
+        var lines = [];
+        lines.push('app=' + (window.__AURORA_VERSION__ || '?') +
+          ' bridge=' + (!!window.aicode) +
+          ' mounted=' + (!!window.__auroraMounted) +
+          ' boot=' + (html.getAttribute('data-boot') || 'loading'));
+        if (ua) lines.push('ua=' + ua.slice(0, 200));
+        return lines.join('\n');
+      }
       function renderLog() {
-        if (logEl) logEl.textContent = errors.length ? errors.join('\n') : '启动脚本没有回报任何错误（可能被系统拦截或执行超时）';
+        if (!logEl) return;
+        var body = errors.length ? errors.join('\n') : '启动脚本没有回报任何错误（可能被系统拦截或执行超时）';
+        logEl.textContent = body + '\n---\n' + envInfo();
       }
       function pushError(text) {
         if (!text) return;
-        text = String(text).replace(/\s+/g, ' ').slice(0, 220);
+        text = String(text).replace(/\s+/g, ' ').slice(0, 280);
         for (var i = 0; i < errors.length; i++) { if (errors[i] === text) return; }
-        if (errors.length >= 6) errors.shift();
+        if (errors.length >= 8) errors.shift();
         errors.push(text);
         renderLog();
       }
       function showError(tip) {
-        if (finished) return;
         html.setAttribute('data-boot', 'error');
         if (tipEl && tip) tipEl.textContent = tip;
         renderLog();
@@ -130,16 +143,28 @@
 
       window.__auroraBootPush = pushError;
       window.__auroraBootFail = function (err) {
+        // 允许淡出后再次接管：即使启动成功后脚本出错，也能把诊断卡重新显示出来。
+        finished = false;
         var msg = err && err.message ? err.message : String(err || '');
         pushError('boot: ' + msg);
         showError('页面在启动时遇到错误，可以点击「重新加载」重试。');
       };
       window.__auroraBootDone = function () {
         if (finished) return;
+        // 自检：确认 #app 里真的有可见界面，否则不淡出护盾，直接显示诊断卡。
+        var root = doc.getElementById('app');
+        var shell = root ? root.querySelector('.shell') : null;
+        var h = 0;
+        try { h = shell ? shell.getBoundingClientRect().height : 0; } catch (e) {}
+        if (!shell || h < 40) {
+          pushError('自检: 脚本已运行但界面没有渲染 (shell=' + (shell ? Math.round(h) + 'px' : 'missing') +
+            ', #app 子节点=' + (root ? root.children.length : 0) + ')');
+          showError('页面脚本已运行，但界面内容没有渲染出来。');
+          return;
+        }
         finished = true;
         window.__auroraMounted = true;
         html.setAttribute('data-boot', 'done');
-        setTimeout(function () { if (boot && boot.parentNode) boot.parentNode.removeChild(boot); }, 380);
       };
 
       window.addEventListener('error', function (event) {
@@ -168,6 +193,7 @@
 
       setTimeout(function () {
         if (finished) return;
+        if (html.getAttribute('data-boot') === 'error') return;
         if (errors.length) showError('页面在 5 秒内没有完成启动，已收集到以下信息。');
         else showError('页面在 5 秒内没有完成启动（可能仍在加载资源，或系统 WebView 版本过低）。');
       }, 5000);
@@ -177,10 +203,10 @@
       var copy = doc.getElementById('ab-copy');
       if (copy) copy.onclick = function () {
         var text = 'Cloud Music Aurora diag\nurl=' + location.pathname + location.search +
+          '\napp=' + (window.__AURORA_VERSION__ || '?') +
           '\nua=' + navigator.userAgent +
-          '\nvue=' + (window.Vue && window.Vue.version ? window.Vue.version : 'missing') +
-          '\nbridge=' + (!!window.__aicodeBridge) +
-          '\naicode=' + (!!window.aicode) +
+          '\nbridge=' + (!!window.__aicodeBridge) + ' aicode=' + (!!window.aicode) +
+          '\nmounted=' + (!!window.__auroraMounted) + ' boot=' + (html.getAttribute('data-boot') || 'loading') +
           '\nerrors:\n' + (errors.join('\n') || '(none)');
         var ta = doc.createElement('textarea');
         ta.value = text; ta.setAttribute('readonly', 'readonly');
@@ -197,9 +223,6 @@
       };
     })();
   </script>
-  <script src="/__aicode/vue.global.prod.js"></script>
-  <script src="/__aicode/aicode-ui-vue.js"></script>
-  <script src="/__aicode/aicode.js"></script>
   <script type="module" src="./panel.ts"></script>
 </body>
 </html>

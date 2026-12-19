@@ -1,6 +1,6 @@
 # 云音乐 · 极光（Cloud Music Aurora 2.0）
 
-> 作者 QQ：**3962769069** · 插件 ID：`losting886.music` · 当前版本：**2.0.1**
+> 作者 QQ：**3962769069** · 插件 ID：`losting886.music` · 当前版本：**2.0.2**
 
 在 AiCode 里听网易云音乐。2.0「极光」是一次彻底的重写：界面参考 QQ 音乐的卡片化布局与品牌气质，重新设计了 **歌词舞台、系统悬浮歌词窗、播放页、首页、刷歌、发现、我的、设置、会员中心**，并新增 **听歌报告**；所有强调色都会跟随当前封面像素实时提取的主色变化，整个面板像一款企业级付费音乐 App，而不是一个普通插件。
 
@@ -66,6 +66,19 @@
 
 ---
 
+## 🛡 2.0.2 宿主解耦版（彻底解决白屏）
+
+> 2.0.1 的启动护盾只解决了「无声白屏」，但页面仍然依赖宿主提供 `vue.global.prod.js` 等静态资源。这一版把页面从宿主静态资源里彻底拆了出来。
+
+- **页面零宿主静态依赖**：Vue 3.5.48 运行时直接打进页面包，不再请求 `/__aicode/vue.global.prod.js`、`aicode-ui-vue.js`、`theme.css`、`ui.css`。旧版 AiCode 没有这些资源、版本不一致，或请求被挂起时，都不再影响页面渲染。
+- **宿主桥动态加载**：`/__aicode/aicode.js` 改为运行时动态插入 `<script>`（1.5 秒超时兜底），加载失败时界面照常渲染；`invoke` / `context` / 剪贴板 / 分享 / 悬浮层通信统一走安全桥接，不再有裸 `aicode.*` 引用。
+- **挂载自检 + 错误即时可见**：Vue 的 `errorHandler` 不再吞掉渲染错误——挂载后立即检查 `#app .shell` 是否存在且可见，任何失败或渲染异常都会直接显示诊断卡（错误详情、环境信息、重新加载、复制诊断）；启动成功后再出错也能重新唤起诊断卡。
+- **首屏数据时序修复**：`invoke()` 在桥尚未就绪时自动等待重试，避免各视图首次请求抢跑导致首页列表为空。
+- **兼容垫片增强**：补齐 `Object.fromEntries / hasOwn`、`Array.flat / flatMap / at / findLast / findLastIndex`、`String.replaceAll / matchAll / trimStart / trimEnd / at`、`Promise.prototype.finally`、`queueMicrotask`、`Element.replaceChildren` 等旧版 WebView 缺失的方法。
+- **布局修复**：首页日期行不再折行；问候标题与会员胶囊缩短文案，单行完整显示。
+
+---
+
 ## 🩹 2.0.1 稳定性加固（白屏修复）
 
 - **启动护盾（Aurora Boot Shield）**：`panel.html` / `overlay.html` 内置纯内联 CSS/ES5 启动层——先显示品牌加载动画；挂载成功自动淡出移除；脚本或资源失败、Vue 渲染异常、5 秒超时都会切到「诊断卡」，列出具体错误、WebView 版本指引，并提供「重新加载」「复制诊断」。
@@ -80,7 +93,7 @@
 
 ## 📦 安装
 
-1. 到 [Releases](https://github.com/losting886/cloud-music/releases) 下载最新 `losting886.music_2.0.1.zip`（**不小于 10MB**，内含完整内置字库与全部运行时代码）。
+1. 到 [Releases](https://github.com/losting886/cloud-music/releases) 下载最新 `losting886.music_2.0.2.zip`（**不小于 10MB**，内含完整内置字库与全部运行时代码）。
 2. 在 AiCode「设置 → 插件」中选择 zip 安装，或直接把 zip 交给 AiCode 安装。
 3. 首次打开面板即可使用；若要跨应用悬浮歌词，请在设置中按引导开启「显示在其他应用上层」权限。
 

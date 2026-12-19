@@ -236,6 +236,7 @@ import Cover from './shared/Cover.vue';
 import Spectrum from './shared/Spectrum.vue';
 import { DEFAULT_PALETTE, applyPaletteVars } from './shared/palette';
 import { clamp, formatTime } from './shared/format';
+import { hostBridge } from './shared/host';
 import { findActiveLine } from '../shared/lyrics';
 import type { LyricLine, OverlaySettings, Palette, PlayerState, Track } from './shared/types';
 
@@ -429,9 +430,12 @@ const nullAnalyser = (): AnalyserNode | null => null;
 // ---------------------------------------------------------------------------
 function post(payload: Record<string, unknown>): void {
   try {
-    void aicode.overlay.postMessage(payload as never).catch(() => undefined);
+    const overlay = hostBridge()?.overlay;
+    if (overlay && typeof overlay.postMessage === 'function') {
+      void Promise.resolve(overlay.postMessage(payload)).catch(() => undefined);
+    }
   } catch {
-    // 浮层被回收时静默。
+    // 浮层被回收或桥未就绪时静默。
   }
 }
 
@@ -521,16 +525,19 @@ function syncDragRegion(): void {
     dragFrame = 0;
     void nextTick(async () => {
       try {
+        const overlay = hostBridge()?.overlay;
+        const setDragRegion = overlay && overlay.setDragRegion;
+        if (typeof setDragRegion !== 'function') return;
         if (settings.value.locked || !dragEl.value) {
-          await aicode.overlay.setDragRegion({ left: 0, top: 0, width: 0, height: 0 });
+          await setDragRegion.call(overlay, { left: 0, top: 0, width: 0, height: 0 });
           return;
         }
         const rect = dragEl.value.getBoundingClientRect();
         if (rect.width < 4 || rect.height < 4) {
-          await aicode.overlay.setDragRegion({ left: 0, top: 0, width: 0, height: 0 });
+          await setDragRegion.call(overlay, { left: 0, top: 0, width: 0, height: 0 });
           return;
         }
-        await aicode.overlay.setDragRegion({
+        await setDragRegion.call(overlay, {
           left: Math.round(rect.left),
           top: Math.round(rect.top),
           width: Math.round(rect.width),
@@ -628,7 +635,10 @@ let resizeObserver: ResizeObserver | null = null;
 
 onMounted(() => {
   paintPalette();
-  offMessage = aicode.overlay.onMessage((message) => handleMessage(message as { type?: string; [key: string]: unknown }));
+  const overlayApi = hostBridge()?.overlay;
+  if (overlayApi && typeof overlayApi.onMessage === 'function') {
+    offMessage = overlayApi.onMessage((message) => handleMessage(message as { type?: string; [key: string]: unknown }));
+  }
   post({ type: 'overlay.ready' });
   // 兜底：若 600ms 内没有收到任何快照，主动请求一次。
   requestTimer = window.setTimeout(() => {

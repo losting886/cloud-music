@@ -190,7 +190,7 @@
 
     <!-- 底部信息 -->
     <footer class="profile-foot">
-      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.1 · 用代码写成的私人音乐厅
+      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.2 · 用代码写成的私人音乐厅
     </footer>
 
     <!-- 登录抽屉 -->
@@ -305,6 +305,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue';
+import { hostBridge } from '../shared/host';
 import qrcodeFactory from 'qrcode-generator';
 import Icon from '../shared/Icon.vue';
 import Cover from '../shared/Cover.vue';
@@ -449,7 +450,9 @@ function closeLogin(): void {
 async function openQrBrowser(): Promise<void> {
   if (!qrUrl.value) return;
   try {
-    await aicode.ui.openUrl(qrUrl.value);
+    const ui = hostBridge()?.ui;
+    if (!ui || typeof ui.openUrl !== 'function') throw new Error('bridge unavailable');
+    await ui.openUrl(qrUrl.value);
   } catch {
     toast('无法打开浏览器，请手动搜索网易云登录页', 'warning');
   }

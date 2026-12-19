@@ -126,6 +126,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { hostBridge } from './shared/host';
 import Icon from './shared/Icon.vue';
 import Cover from './shared/Cover.vue';
 import Sheet from './shared/Sheet.vue';
@@ -263,7 +264,7 @@ async function menuAction(action: string): Promise<void> {
   } else if (action === 'copy') {
     const text = `${t.name} - ${t.artist}`;
     try {
-      const clipboard = (aicode as unknown as { clipboard?: { write?: (value: string) => Promise<unknown> } }).clipboard;
+      const clipboard = hostBridge()?.clipboard;
       if (clipboard?.write) await clipboard.write(text);
       toast('已复制歌曲信息', 'copy', 'success');
     } catch {

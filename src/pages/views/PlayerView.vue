@@ -313,6 +313,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { hostBridge } from '../shared/host';
 import Icon from '../shared/Icon.vue';
 import Cover from '../shared/Cover.vue';
 import Sheet from '../shared/Sheet.vue';
@@ -558,9 +559,9 @@ async function copyShare(): Promise<void> {
   if (!t) return;
   const text = `我正在听《${t.name}》- ${t.artist}，来自云音乐 · 极光`;
   try {
-    const api = (aicode as unknown as { share?: { text?: (value: string, options?: { title?: string }) => Promise<unknown> }; clipboard?: { write?: (value: string) => Promise<unknown> } }).share;
-    if (api?.text) await api.text(text, { title: '分享这首歌' });
-    else if ((aicode as unknown as { clipboard?: { write?: (v: string) => Promise<unknown> } }).clipboard?.write) await aicode.clipboard.write(text);
+    const bridge = hostBridge();
+    if (bridge?.share?.text) await bridge.share.text(text, { title: '分享这首歌' });
+    else if (bridge?.clipboard?.write) await bridge.clipboard.write(text);
     toast('分享文案已复制', 'link', 'success');
   } catch {
     toast('复制失败，请重试', 'warning', 'error');

@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_PALETTE, applyPaletteVars, extractPalette, fallbackPalette } from './palette';
 import type { EngineCommand } from './engine';
 import { vibrate } from './format';
+import { waitForBridge } from './host';
 
 /**
  * 页面层全局状态仓库（Aurora Store）。
@@ -45,7 +46,13 @@ function pageBridge(): PageBridge | null {
 }
 
 export async function invoke<T>(handler: string, args: Record<string, unknown> = {}): Promise<T> {
-  const bridge = pageBridge();
+  let bridge = pageBridge();
+  if (!bridge || typeof bridge.invoke !== 'function') {
+    // 宿主桥是动态加载的：各视图 onMounted 里的首次请求可能比脚本就绪更早，
+    // 这里等一小会儿再重试，避免首屏数据因为时序问题永久缺失。
+    await waitForBridge(1500);
+    bridge = pageBridge();
+  }
   if (!bridge || typeof bridge.invoke !== 'function') {
     throw new Error('页面桥尚未就绪，请关闭后重新打开插件');
   }
@@ -807,6 +814,10 @@ function handleOverlayAction(payload: { type?: string; payload?: Record<string, 
 export async function initStore(): Promise<void> {
   if (initialized) return;
   initialized = true;
+
+  // 宿主桥（aicode.js）是动态加载的：正常几十毫秒就绪，这里最多等 1.6 秒；
+  // 超时后仍继续初始化，页面会以「无桥模式」渲染并给出可读提示，而不是卡死或白屏。
+  await waitForBridge(1600);
 
   try {
     const bridge = pageBridge();

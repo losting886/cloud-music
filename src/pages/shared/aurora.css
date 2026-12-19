@@ -1144,11 +1144,17 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--p-primary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.page-kicker > * {
+  flex: none;
 }
 .sec-head {
   display: flex;

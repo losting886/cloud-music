@@ -1,4 +1,5 @@
 import { onUnmounted, ref, shallowRef } from 'vue';
+import { hostBridge } from './host';
 
 /**
  * 音频引擎。
@@ -284,7 +285,11 @@ export function useAudioEngine(onStatus: (status: AudioStatusSnapshot) => void) 
     path: string,
     offset: number
   ): Promise<{ base64: string; size: number; done: boolean }> {
-    return aicode.invoke('download.chunk', { path, offset });
+    const bridge = hostBridge();
+    if (!bridge || typeof bridge.invoke !== 'function') {
+      throw new Error('页面桥尚未就绪，请重新打开插件');
+    }
+    return bridge.invoke<{ base64: string; size: number; done: boolean }>('download.chunk', { path, offset });
   }
 
   function bytesOf(base64: string): number {

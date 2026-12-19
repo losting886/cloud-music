@@ -4,8 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>悬浮歌词</title>
-  <link rel="stylesheet" href="/__aicode/theme.css">
-  <link rel="stylesheet" href="/__aicode/ui.css">
   <style>
     html, body, #app {
       margin: 0;
@@ -43,8 +41,15 @@
       }
       window.__auroraBootPush = pushError;
       window.__auroraBootFail = function (err) {
-        pushError(err && err.message ? err.message : String(err || ''));
-        if (!finished) html.setAttribute('data-boot', 'error');
+        finished = false;
+        var msg = err && err.message ? err.message : String(err || '');
+        pushError(msg);
+        var retryEl = doc.getElementById('ab-retry');
+        if (retryEl) {
+          retryEl.textContent = '悬浮歌词没有正常启动 · 点此重试';
+          retryEl.setAttribute('title', msg || 'overlay boot failed');
+        }
+        html.setAttribute('data-boot', 'error');
       };
       window.__auroraBootDone = function () {
         if (finished) return;
@@ -75,8 +80,6 @@
       if (retry) retry.onclick = function () { try { location.reload(); } catch (e) { location.href = location.href; } };
     })();
   </script>
-  <script src="/__aicode/vue.global.prod.js"></script>
-  <script src="/__aicode/aicode.js"></script>
   <script type="module" src="./overlay.ts"></script>
 </body>
 </html>
