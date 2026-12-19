@@ -10,7 +10,12 @@
 
     <!-- 视图舞台 -->
     <main ref="stageEl" class="stage" :class="{ locked: view === 'feed' }">
-      <Transition :name="'view'" mode="out-in" :enter-from-class="'view-enter-from ' + navDirection">
+      <Transition
+        :name="'view'"
+        mode="out-in"
+        :enter-from-class="'view-enter-from ' + navDirection"
+        :leave-to-class="'view-leave-to ' + navDirection"
+      >
         <component :is="activeView" :key="viewKey" />
       </Transition>
     </main>
@@ -430,32 +435,31 @@ body,
 .shell-blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(30px);
   opacity: 0.5;
-  will-change: transform;
+  /* 性能：用径向渐变的自然消散代替 filter: blur(30px)（旧 WebView 上大图层实时模糊非常耗 GPU）。 */
 }
 .blob-a {
-  width: 280px;
-  height: 280px;
-  top: -120px;
-  left: -90px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--p-primary) 42%, transparent), transparent 68%);
+  width: 320px;
+  height: 320px;
+  top: -140px;
+  left: -110px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--p-primary) 40%, transparent) 0%, color-mix(in srgb, var(--p-primary) 18%, transparent) 36%, transparent 70%);
   animation: floatSlow 18s ease-in-out infinite;
 }
 .blob-b {
-  width: 240px;
-  height: 240px;
-  top: 18%;
-  right: -120px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--p-accent) 30%, transparent), transparent 68%);
+  width: 280px;
+  height: 280px;
+  top: 17%;
+  right: -140px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--p-accent) 28%, transparent) 0%, color-mix(in srgb, var(--p-accent) 12%, transparent) 38%, transparent 70%);
   animation: floatSlow 22s ease-in-out infinite reverse;
 }
 .blob-c {
-  width: 260px;
-  height: 260px;
-  bottom: -120px;
-  left: 12%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--p-secondary) 30%, transparent), transparent 70%);
+  width: 300px;
+  height: 300px;
+  bottom: -140px;
+  left: 10%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--p-secondary) 28%, transparent) 0%, color-mix(in srgb, var(--p-secondary) 12%, transparent) 38%, transparent 72%);
   animation: floatSlow 26s ease-in-out infinite;
 }
 .shell-mesh {

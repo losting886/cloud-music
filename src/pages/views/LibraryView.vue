@@ -54,6 +54,36 @@
       <p class="vh-note"><Icon name="cloud" :size="12" /> 歌曲完全免费 · 封面来自网易云音乐 · 支持在线播放与下载转 MP3</p>
     </section>
 
+    <!-- 网易云 VIP 热歌（当日热歌榜） -->
+    <section v-if="hotTracks.length || hotLoading || hotFailed" class="vault-vip card">
+      <header class="vv-head">
+        <span class="vv-badge">VIP</span>
+        <div class="vv-titles">
+          <b>{{ hotDate }} 网易云 VIP 热歌</b>
+          <small>{{ hotLoading ? '正在同步今日热歌榜…' : `当日热歌榜 · VIP 专享精选 ${hotTracks.length} 首` }}</small>
+        </div>
+        <button v-if="hotTracks.length > 4" class="vv-more" @click="hotOpen = !hotOpen">
+          {{ hotOpen ? '收起' : `全部 ${hotTracks.length} 首` }}
+          <Icon name="chevronDown" :size="13" :class="{ flip: hotOpen }" />
+        </button>
+      </header>
+      <div v-if="hotTracks.length" class="vv-list">
+        <button v-for="(t, i) in visibleHot" :key="`vip-${t.id}`" class="vv-row" @click="playHot(i)">
+          <span class="vv-idx t-num">{{ i + 1 }}</span>
+          <span class="vv-cover"><Cover :src="t.cover" :size="38" :radius="12" :request-size="120" /></span>
+          <span class="vv-main">
+            <b class="ellipsis">{{ t.name }}</b>
+            <small class="ellipsis">{{ t.artist || '未知歌手' }}<template v-if="t.album"> · {{ t.album }}</template></small>
+          </span>
+          <span v-if="t.fee === 1" class="vv-tag">VIP</span>
+          <span class="vv-play"><Icon :name="currentId === t.id && isPlaying ? 'pause' : 'play'" :size="14" /></span>
+        </button>
+      </div>
+      <p v-else-if="hotLoading" class="vv-hint">正在从网易云同步今日 VIP 热歌…</p>
+      <p v-else class="vv-hint">{{ hotFailed }}</p>
+      <p v-if="hotTracks.length" class="vv-note"><Icon name="crown" :size="12" /> VIP 曲目需登录网易云会员账号后播放 · 每日更新</p>
+    </section>
+
     <!-- 搜索 -->
     <div class="vault-search">
       <span class="vs-ico"><Icon name="search" :size="18" /></span>
@@ -245,6 +275,38 @@ const tracks = ref<Track[]>([]);
 const total = ref(0);
 const stats = ref<VaultStats | null>(null);
 
+// 网易云 VIP 热歌（2026.12.19 起）：当日热歌榜里的 VIP 专享曲目
+const hotTracks = ref<Track[]>([]);
+const hotLoading = ref(false);
+const hotFailed = ref('');
+const hotOpen = ref(false);
+const visibleHot = computed(() => (hotOpen.value ? hotTracks.value : hotTracks.value.slice(0, 4)));
+const hotDate = (() => {
+  const now = new Date();
+  const pad = (n: number): string => (n < 10 ? `0${n}` : String(n));
+  return `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
+})();
+
+async function loadHot(): Promise<void> {
+  if (hotLoading.value) return;
+  hotLoading.value = true;
+  try {
+    const result = await invoke<{ tracks: Track[] }>('musiclib.vipHot', { limit: 30 });
+    hotTracks.value = Array.isArray(result?.tracks) ? result.tracks : [];
+    hotFailed.value = hotTracks.value.length ? '' : '今日网易云 VIP 热歌暂时没有同步到，稍后再试';
+  } catch (error) {
+    hotFailed.value = error instanceof Error && error.message ? error.message : '网易云 VIP 热歌同步失败，请稍后重试';
+  } finally {
+    hotLoading.value = false;
+  }
+}
+
+function playHot(index: number): void {
+  if (!hotTracks.value[index]) return;
+  haptic(14);
+  void playQueue(hotTracks.value, index);
+}
+
 const canLoadMore = computed(
   () => !appliedKeyword.value && tracks.value.length > 0 && tracks.value.length < total.value
 );
@@ -328,6 +390,7 @@ async function refreshAll(): Promise<void> {
   haptic(12);
   try {
     await loadList(true, true);
+    void loadHot();
     if (!failed.value) toast('曲库已刷新', 'refresh', 'success');
     else toast(failed.value, 'warning', 'error');
   } finally {
@@ -429,6 +492,7 @@ function downloadOne(track: Track): void {
 
 onMounted(() => {
   void loadList(true);
+  void loadHot();
 });
 
 onUnmounted(() => {
@@ -931,5 +995,152 @@ onUnmounted(() => {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* ---------- 网易云 VIP 热歌 ---------- */
+.vault-vip {
+  padding: 14px 14px 12px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, color-mix(in srgb, #ffb648 12%, var(--surface)) 0%, var(--surface) 56%);
+  border: 1px solid color-mix(in srgb, #f5a623 22%, var(--line));
+  box-shadow: 0 10px 26px rgba(196, 140, 36, 0.1);
+}
+.vv-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.vv-badge {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 8px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #5a3b05;
+  background: linear-gradient(135deg, var(--gold-2, #ffe9b0), var(--gold, #f3b23c));
+  box-shadow: 0 4px 10px rgba(196, 140, 36, 0.28);
+}
+.vv-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.vv-titles b {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.vv-titles small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.vv-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a06a10;
+  background: color-mix(in srgb, #f3b23c 14%, transparent);
+}
+.vv-more .ico {
+  transition: transform 0.2s ease;
+}
+.vv-more .ico.flip {
+  transform: rotate(180deg);
+}
+.vv-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.vv-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 2px;
+  border-radius: 14px;
+  text-align: left;
+  transition: background 0.18s ease, transform 0.18s var(--ease-spring);
+}
+.vv-row:active {
+  background: color-mix(in srgb, var(--p-primary) 8%, transparent);
+  transform: scale(0.99);
+}
+.vv-idx {
+  width: 16px;
+  flex: none;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: color-mix(in srgb, #c98a1c 70%, var(--muted));
+}
+.vv-cover {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.vv-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.vv-main b {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.vv-main small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.vv-tag {
+  flex: none;
+  height: 17px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 900;
+  color: #6a4508;
+  background: linear-gradient(135deg, #ffe6a8, #f0b03c);
+}
+.vv-play {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--p-primary);
+  background: color-mix(in srgb, var(--p-primary) 11%, transparent);
+}
+.vv-hint {
+  margin: 10px 2px 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.vv-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 2px 0;
+  font-size: 10.5px;
+  color: var(--muted);
 }
 </style>

@@ -4,6 +4,11 @@
     class="ov"
     :class="[`m-${mode}`, { locked: settings.locked, playing: isPlaying, pulse: beat }]"
     :style="rootStyle"
+    @pointerdown="onCardDown"
+    @pointermove="onCardMove"
+    @pointerup="onCardUp"
+    @pointercancel="onCardUp"
+    @click.capture="onCardClickCapture"
   >
     <!-- ============ 锁定形态：迷你胶囊 + 只留一个解锁点 ============ -->
     <div v-if="settings.locked" class="ov-lock">
@@ -163,7 +168,7 @@
         </main>
 
         <div class="full-spectrum" v-if="settings.showSpectrum">
-          <Spectrum :analyser="nullAnalyser" :playing="isPlaying" :height="26" :bars="40" gap="3" />
+          <Spectrum :analyser="nullAnalyser" :playing="isPlaying" :height="26" :bars="40" :gap="3" />
         </div>
 
         <section class="full-controls">
@@ -553,9 +558,116 @@ const onBarMove2 = (e: PointerEvent): void => move(e);
 const onBarUp2 = (e: PointerEvent): void => up(e);
 
 // ---------------------------------------------------------------------------
-// 拖动区域上报：只把「封面 + 文字」这一块交给宿主做拖动
+// 悬浮窗拖动
+//
+// 宿主原生拖动手柄（overlay.setDragRegion）只能覆盖一块矩形，旧版仅覆盖封面 + 标题的小区域，
+// 手感上「大部分地方拖不动」。现在改为页面内指针拖动：
+// - 宿主支持 overlay.moveBy 时，把原生拖动手柄清零，整张卡片（除按钮 / 进度条 / 滚动列表）
+//   都能按住拖动，位移按帧合并后调用 overlay.moveBy 移动窗口，避免桥接高频调用；
+// - 宿主不支持 moveBy 的旧版本退回原生 dragRegion（仅封面 + 标题区域）。
 // ---------------------------------------------------------------------------
 let dragFrame = 0;
+let pumpFrame = 0;
+const jsDrag = {
+  active: false,
+  moved: false,
+  id: -1,
+  startX: 0,
+  startY: 0,
+  lastX: 0,
+  lastY: 0,
+  sentX: 0,
+  sentY: 0,
+  useScreen: true,
+  suppressUntil: 0
+};
+const NO_DRAG = 'button, input, textarea, select, a, .bar, .full-lyric, .full-list, [data-no-drag]';
+
+function hasMoveBy(): boolean {
+  const overlay = hostBridge()?.overlay;
+  return Boolean(overlay && typeof overlay.moveBy === 'function');
+}
+
+function onCardDown(event: PointerEvent): void {
+  if (settings.value.locked || !hasMoveBy()) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const target = event.target as HTMLElement | null;
+  if (target && target.closest(NO_DRAG)) return;
+  jsDrag.active = true;
+  jsDrag.moved = false;
+  jsDrag.id = event.pointerId;
+  // 窗口会跟随手指移动，clientX 会被自身位移抵消；优先用屏幕坐标 screenX/screenY。
+  jsDrag.useScreen = event.screenX !== 0 || event.screenY !== 0;
+  jsDrag.startX = jsDrag.useScreen ? event.screenX : event.clientX;
+  jsDrag.startY = jsDrag.useScreen ? event.screenY : event.clientY;
+  jsDrag.lastX = jsDrag.startX;
+  jsDrag.lastY = jsDrag.startY;
+  jsDrag.sentX = 0;
+  jsDrag.sentY = 0;
+}
+
+function pumpDrag(): void {
+  pumpFrame = 0;
+  if (!jsDrag.active || !jsDrag.moved) return;
+  const totalX = jsDrag.lastX - jsDrag.startX;
+  const totalY = jsDrag.lastY - jsDrag.startY;
+  const stepX = Math.trunc(totalX - jsDrag.sentX);
+  const stepY = Math.trunc(totalY - jsDrag.sentY);
+  if (!stepX && !stepY) return;
+  jsDrag.sentX += stepX;
+  jsDrag.sentY += stepY;
+  try {
+    const overlay = hostBridge()?.overlay;
+    if (overlay && typeof overlay.moveBy === 'function') {
+      void Promise.resolve(overlay.moveBy(stepX, stepY)).catch(() => undefined);
+    }
+  } catch {
+    // 忽略：单次移动失败不影响后续拖动。
+  }
+}
+
+function onCardMove(event: PointerEvent): void {
+  if (!jsDrag.active || event.pointerId !== jsDrag.id) return;
+  const x = jsDrag.useScreen ? event.screenX : event.clientX;
+  const y = jsDrag.useScreen ? event.screenY : event.clientY;
+  if (!jsDrag.moved) {
+    const dx = x - jsDrag.startX;
+    const dy = y - jsDrag.startY;
+    if (dx * dx + dy * dy < 49) return; // 7px 内视为点击，不启动拖动
+    jsDrag.moved = true;
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    } catch {
+      // 忽略：个别 WebView 不支持 pointer capture。
+    }
+  }
+  jsDrag.lastX = x;
+  jsDrag.lastY = y;
+  if (!pumpFrame) pumpFrame = requestAnimationFrame(pumpDrag);
+}
+
+function onCardUp(event: PointerEvent): void {
+  if (!jsDrag.active || event.pointerId !== jsDrag.id) return;
+  if (jsDrag.moved) {
+    if (pumpFrame) {
+      cancelAnimationFrame(pumpFrame);
+      pumpFrame = 0;
+    }
+    pumpDrag();
+    jsDrag.suppressUntil = performance.now() + 380;
+  }
+  jsDrag.active = false;
+  jsDrag.moved = false;
+  jsDrag.id = -1;
+}
+
+function onCardClickCapture(event: MouseEvent): void {
+  if (performance.now() < jsDrag.suppressUntil) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+}
+
 function syncDragRegion(): void {
   if (dragFrame) return;
   dragFrame = requestAnimationFrame(() => {
@@ -565,7 +677,8 @@ function syncDragRegion(): void {
         const overlay = hostBridge()?.overlay;
         const setDragRegion = overlay && overlay.setDragRegion;
         if (typeof setDragRegion !== 'function') return;
-        if (settings.value.locked || !dragEl.value) {
+        // JS 指针拖动模式下关闭原生手柄，避免遮挡按钮/歌词的触摸。
+        if (settings.value.locked || !dragEl.value || hasMoveBy()) {
           await setDragRegion.call(overlay, { left: 0, top: 0, width: 0, height: 0 });
           return;
         }
@@ -694,6 +807,9 @@ onUnmounted(() => {
   offMessage?.();
   cancelAnimationFrame(raf);
   cancelAnimationFrame(dragFrame);
+  cancelAnimationFrame(pumpFrame);
+  dragFrame = 0;
+  pumpFrame = 0;
   window.clearTimeout(requestTimer);
   window.clearTimeout(beatTimer);
   resizeObserver?.disconnect();

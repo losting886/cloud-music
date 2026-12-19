@@ -227,15 +227,20 @@ export function openSearch(keyword = ''): void {
 }
 
 /** 视图之间传递的轻量指令（例如首页热词 → 搜索页）。 */
+const TAB_ORDER: MainTab[] = ['home', 'feed', 'library', 'discover', 'profile'];
+
 export function switchTab(next: MainTab): void {
   if (view.value === next) {
     // 再点一次当前 Tab：回到列表顶部（交给视图里的滚动容器监听）。
     window.dispatchEvent(new CustomEvent('aurora:scroll-top', { detail: next }));
     return;
   }
+  const from = TAB_ORDER.indexOf(tab.value);
+  const to = TAB_ORDER.indexOf(next);
   navStack.value = [];
   tab.value = next;
-  navDirection.value = 'back';
+  // 往右切 Tab 新页从右侧滑入（forward），往左切从左滑入（back），方向与手指滑动一致。
+  navDirection.value = to >= 0 && from >= 0 && to < from ? 'back' : 'forward';
   view.value = next;
 }
 

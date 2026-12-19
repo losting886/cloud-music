@@ -6,7 +6,7 @@
   >
     <!-- 沉浸背景：模糊封面 + 主色极光 + 暗角 -->
     <div class="ly-bg" aria-hidden="true">
-      <img v-if="track?.cover" :key="track.id" class="ly-bg-img" :src="sized(track.cover, 256)" alt="" />
+      <img v-if="track?.cover" :key="track.id" class="ly-bg-img" :src="sized(track.cover, 160)" alt="" />
       <div class="ly-bg-tint"></div>
       <div class="ly-orb ly-orb-1"></div>
       <div class="ly-orb ly-orb-2"></div>
@@ -132,7 +132,7 @@
     <!-- 底部：频谱 + 进度 + 控制 -->
     <footer class="ly-bottom">
       <div v-if="showSpectrum && !pure" class="ly-spectrum">
-        <Spectrum :analyser="analyserRef" :playing="isPlaying" :height="34" :bars="52" gap="3" :mirror="false" />
+        <Spectrum :analyser="analyserRef" :playing="isPlaying" :height="34" :bars="52" :gap="3" :mirror="false" />
       </div>
 
       <div
@@ -373,13 +373,10 @@ function lineDuration(line: LyricLine): number {
 
 function onLineClick(line: LyricLine): void {
   if (suppressClick) return;
-  const idx = displayLines.value.indexOf(line);
-  if (idx === activeIndex.value) {
-    togglePlay();
-    return;
-  }
-  // 点哪行就跳哪行：目标时间扣除偏移，让高亮刚好落在这行开头。
-  seekTo(Math.max(0, line.time / 1000 - offsetValue.value) + 0.01);
+  // line.time 的单位是「秒」（解析时已从毫秒 / LRC 时间换算），不能再次除以 1000，
+  // 否则每次点击都会跳到 0 秒从头重播。点哪行就跳到哪行的起点，并考虑歌词偏移。
+  const target = Math.max(0, line.time - offsetValue.value);
+  seekTo(target + 0.01);
   userDrifting.value = false;
   userOffset.value = 0;
 }
@@ -449,7 +446,7 @@ function onStageMove(event: PointerEvent): void {
   if (Math.abs(dy) > movedDistance) movedDistance = Math.abs(dy);
   if (movedDistance < 6) return;
   if (!userDrifting.value) userDrifting.value = true;
-  userOffset.value = clamp(dragStartOffset + dy, -2400, 900);
+  userOffset.value = clamp(dragStartOffset - dy, -2400, 900);
   window.clearTimeout(driftTimer);
 }
 
@@ -466,7 +463,7 @@ function onStageUp(): void {
 function onWheel(event: WheelEvent): void {
   if (!displayLines.value.length) return;
   if (!userDrifting.value) userDrifting.value = true;
-  userOffset.value = clamp(userOffset.value - event.deltaY * 0.9, -2400, 900);
+  userOffset.value = clamp(userOffset.value + event.deltaY * 0.9, -2400, 900);
   markDrift();
 }
 
@@ -673,8 +670,8 @@ void lineDuration;
   width: 136%;
   height: 136%;
   object-fit: cover;
-  filter: blur(52px) saturate(1.8) brightness(0.7);
-  transform: scale(1.34);
+  filter: blur(42px) saturate(1.8) brightness(0.7);
+  transform: scale(1.26);
   opacity: 0.86;
   animation: lyBgIn 1.1s var(--ease-out) both;
 }
@@ -897,7 +894,6 @@ void lineDuration;
   position: relative;
   display: flex;
   flex-direction: column;
-  will-change: transform;
   padding: 0 22px;
   transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -911,24 +907,20 @@ void lineDuration;
   padding: calc(var(--ly-gap, 30px) / 2) 0;
   transform-origin: var(--ly-align, left) center;
   cursor: pointer;
-  transition: opacity 0.42s ease, transform 0.5s var(--ease-out), filter 0.42s ease;
+  transition: opacity 0.42s ease, transform 0.5s var(--ease-out);
   opacity: 0.38;
-  filter: blur(0.3px);
 }
 .ly-line.near {
   opacity: 0.62;
-  filter: none;
 }
 .ly-line.far {
   opacity: 0.26;
-  filter: blur(0.8px);
 }
 .ly-line.passed {
   opacity: 0.3;
 }
 .ly-line.active {
   opacity: 1;
-  filter: none;
   transform: scale(1.02);
   padding-top: calc(var(--ly-gap, 30px) / 2 + 4px);
   padding-bottom: calc(var(--ly-gap, 30px) / 2 + 6px);

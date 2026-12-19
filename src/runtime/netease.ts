@@ -247,45 +247,59 @@ export async function searchSuggest(keyword: string): Promise<string[]> {
   return Array.from(new Set(words.filter(Boolean))).slice(0, 8);
 }
 
-export async function songDetail(ids: number[]): Promise<Track[]> {
+export async function songDetail(ids: number[], timeout?: number): Promise<Track[]> {
   if (ids.length === 0) return [];
   const c = JSON.stringify(ids.map((id) => ({ id })));
   const url = `${API}/v3/song/detail?c=${encodeURIComponent(c)}`;
-  const data = await requestJson<{ songs?: RawSong[] }>(url);
+  const data = await requestJson<{ songs?: RawSong[] }>(url, timeout ? { timeout } : {});
   return (data.songs ?? []).map(toTrack);
 }
 
+interface RawPlaylist {
+  id: number;
+  name: string;
+  coverImgUrl?: string;
+  trackCount?: number;
+  playCount?: number;
+  description?: string;
+  updateFrequency?: string;
+  tags?: string[];
+  creator?: { nickname?: string };
+  tracks?: RawSong[];
+}
+
 export async function playlistDetail(id: number): Promise<{ playlist: Playlist; tracks: Track[] }> {
-  const url = `${API}/v6/playlist/detail?id=${id}&n=1000&s=0`;
-  const data = await requestJson<{
-    playlist?: {
-      id: number;
-      name: string;
-      coverImgUrl?: string;
-      trackCount?: number;
-      playCount?: number;
-      description?: string;
-      updateFrequency?: string;
-      tags?: string[];
-      creator?: { nickname?: string };
-      tracks?: RawSong[];
-    };
-  }>(url);
-  const playlist = data.playlist;
+  // v6 接口偶尔会要求风控验证（code=-462，没有 playlist），此时回退到旧版 /api/playlist/detail。
+  let playlist: RawPlaylist | undefined;
+  let rawTracks: RawSong[] = [];
+  try {
+    const data = await requestJson<{ playlist?: RawPlaylist }>(`${API}/v6/playlist/detail?id=${id}&n=1000&s=0`, { timeout: 15 });
+    playlist = data.playlist;
+    rawTracks = playlist?.tracks ?? [];
+  } catch {
+    // 走下面的旧接口回退。
+  }
+  if (!playlist || !rawTracks.length) {
+    const fallback = await requestJson<{ result?: RawPlaylist }>(`${API}/playlist/detail?id=${id}`, { timeout: 15 });
+    if (fallback.result) {
+      playlist = fallback.result;
+      rawTracks = playlist.tracks ?? [];
+    }
+  }
   if (!playlist) throw new Error('歌单不存在或已下架');
   return {
     playlist: {
       id: playlist.id,
       name: playlist.name,
       cover: sizedCover(playlist.coverImgUrl, 600),
-      trackCount: playlist.trackCount ?? playlist.tracks?.length ?? 0,
+      trackCount: playlist.trackCount ?? rawTracks.length,
       creator: playlist.creator?.nickname ?? '',
       playCount: playlist.playCount ?? 0,
       description: (playlist.description ?? '').slice(0, 300),
       updateFrequency: playlist.updateFrequency ?? '',
       tags: (playlist.tags ?? []).join(' / ')
     },
-    tracks: (playlist.tracks ?? []).map(toTrack)
+    tracks: rawTracks.map(toTrack)
   };
 }
 
@@ -444,6 +458,31 @@ export async function topLists(): Promise<Playlist[]> {
     updateFrequency: item.updateFrequency ?? '',
     description: (item.description ?? '').slice(0, 160)
   }));
+}
+
+/**
+ * 网易云 VIP 热歌：取当日「热歌榜」（榜单 id 3778678）中 VIP 专享（fee=1）的曲目。
+ * 接口使用兼容性更好的旧版 /api/playlist/detail（返回 200 首，字段由 toTrack 统一兼容）。
+ * 结果缓存 10 分钟，避免频繁刷榜。
+ */
+let vipHotCache: { at: number; tracks: Track[] } | null = null;
+export async function vipHotSongs(limit = 30): Promise<Track[]> {
+  if (vipHotCache && Date.now() - vipHotCache.at < 10 * 60 * 1000) return vipHotCache.tracks.slice(0, limit);
+  const data = await requestJson<{ result?: { tracks?: RawSong[] } }>(`${API}/playlist/detail?id=3778678`, { timeout: 15 });
+  const raw = data.result?.tracks ?? [];
+  if (!raw.length) throw new Error('网易云热歌榜暂时不可用');
+  const tracks = raw.map(toTrack).filter((track) => track.id > 0 && track.name);
+  const picked: Track[] = [];
+  const seen = new Set<number>();
+  // 先取 VIP 专享，再按榜单顺序补齐，保证版块永远有内容。
+  for (const track of [...tracks.filter((item) => item.fee === 1), ...tracks]) {
+    if (picked.length >= 30) break;
+    if (seen.has(track.id)) continue;
+    seen.add(track.id);
+    picked.push(track);
+  }
+  vipHotCache = { at: Date.now(), tracks: picked };
+  return picked.slice(0, limit);
 }
 
 /** 热搜词；接口不可用时回退到一组常驻热词，避免首页出现空块。 */

@@ -213,6 +213,11 @@ export const handlers: Record<string, PluginHandler> = {
     return { ok: true };
   },
 
+  /** 2026.12.19 起曲库页新增的「网易云 VIP 热歌」版块：当日热歌榜 VIP 曲目。 */
+  'musiclib.vipHot': async (args) => ({
+    tracks: await ne.vipHotSongs(Math.min(Math.max(toInt(args.limit, 30), 1), 60))
+  }),
+
   // -------------------------------------------------------------------------
   // 曲目与内容
   // -------------------------------------------------------------------------

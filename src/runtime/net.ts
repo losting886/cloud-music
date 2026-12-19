@@ -37,7 +37,7 @@ export async function httpRequest(
 
 export async function requestJson<T>(
   url: string,
-  options: { headers?: Record<string, string>; cookie?: string } = {}
+  options: { headers?: Record<string, string>; cookie?: string; timeout?: number } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
     'User-Agent':
@@ -46,7 +46,7 @@ export async function requestJson<T>(
     ...(options.headers ?? {})
   };
   if (options.cookie) headers.Cookie = options.cookie;
-  const response = await httpRequest(url, { headers });
+  const response = await httpRequest(url, { headers, ...(options.timeout ? { timeout: options.timeout } : {}) });
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`HTTP ${response.status}`);
   }

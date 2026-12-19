@@ -90,9 +90,20 @@ function onUp(): void {
 </script>
 
 <style scoped>
+/*
+ * 兼容性要点（真机 bug 修复）：
+ * 旧版 Android WebView（Chrome 114 及以下）在「遮罩 + 面板」同时使用 backdrop-filter，
+ * 或面板本身带持久 transform（animation-fill-mode: both）时，会出现只绘制模糊背景、
+ * 面板内容整层消失的合成 bug。这里彻底不依赖 backdrop-filter：
+ * - 遮罩用纯色半透明；面板用不透明实色 + 顶部高光；
+ * - 进出场只用 opacity / transform 过渡，动画结束不保留 transform。
+ */
 .sheet-root {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 80;
   display: flex;
   align-items: flex-end;
@@ -100,10 +111,11 @@ function onUp(): void {
 }
 .sheet-backdrop {
   position: absolute;
-  inset: 0;
-  background: rgba(6, 8, 20, 0.46);
-  backdrop-filter: blur(6px) saturate(1.1);
-  -webkit-backdrop-filter: blur(6px) saturate(1.1);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(6, 8, 20, 0.58);
 }
 .sheet-panel {
   position: relative;
@@ -113,15 +125,13 @@ function onUp(): void {
   width: min(100%, 560px);
   max-height: 84vh;
   border-radius: 28px 28px 0 0;
-  background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
-  backdrop-filter: blur(30px) saturate(1.6);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  background: var(--surface-solid, #ffffff);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 120px);
   border: 1px solid var(--line);
   border-bottom: 0;
-  box-shadow: 0 -18px 60px rgba(8, 10, 30, 0.28);
+  box-shadow: 0 -18px 60px rgba(8, 10, 30, 0.34);
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  animation: sheetRise 0.36s var(--ease-spring) both;
 }
 .sheet-grab {
   display: flex;
@@ -180,18 +190,18 @@ function onUp(): void {
   flex: none;
   padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-solid) 70%, transparent);
+  background: var(--surface-solid, #ffffff);
 }
 
 .sheet-enter-active,
 .sheet-leave-active {
-  transition: opacity var(--dur-2) ease;
+  transition: opacity 0.22s ease;
 }
 .sheet-enter-active .sheet-panel {
-  transition: transform var(--dur-3) var(--ease-spring);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sheet-leave-active .sheet-panel {
-  transition: transform var(--dur-2) ease-in;
+  transition: transform 0.22s ease-in;
 }
 .sheet-enter-from,
 .sheet-leave-to {
@@ -200,14 +210,5 @@ function onUp(): void {
 .sheet-enter-from .sheet-panel,
 .sheet-leave-to .sheet-panel {
   transform: translateY(100%);
-}
-
-@keyframes sheetRise {
-  0% {
-    transform: translateY(40px);
-  }
-  100% {
-    transform: translateY(0);
-  }
 }
 </style>

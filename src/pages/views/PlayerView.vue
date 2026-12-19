@@ -35,18 +35,27 @@
     </div>
 
     <template v-else>
-      <!-- 黑胶唱片 -->
+      <!-- 唱片：半透明水晶质感 + 右侧唱臂（按参考图仿制） -->
       <section class="pv-disc-stage">
-        <div class="pv-halo"></div>
-        <div class="pv-halo pv-halo-2"></div>
-        <button class="pv-disc" :class="{ spin: isPlaying }" aria-label="打开歌词页" @click="go('lyrics')">
-          <span class="pv-disc-grooves"></span>
-          <span class="pv-disc-sheen"></span>
-          <span class="pv-disc-label">
-            <Cover :src="track.cover" :size="170" round :request-size="512" />
-          </span>
-          <span class="pv-disc-hole"></span>
-        </button>
+        <div class="pv-halo" aria-hidden="true"></div>
+        <div class="pv-halo pv-halo-2" aria-hidden="true"></div>
+        <div class="pv-turntable">
+          <button class="pv-disc" :class="{ spin: isPlaying }" aria-label="打开歌词页" @click="go('lyrics')">
+            <span class="pv-disc-grooves"></span>
+            <span class="pv-disc-rim"></span>
+            <span class="pv-disc-sheen"></span>
+            <span class="pv-disc-label">
+              <Cover :src="track.cover" :size="170" round :request-size="512" />
+            </span>
+          </button>
+          <div class="pv-tonearm" aria-hidden="true">
+            <span class="pv-arm-pivot"></span>
+            <span class="pv-arm-swing">
+              <span class="pv-arm-rod"></span>
+              <span class="pv-arm-head"></span>
+            </span>
+          </div>
+        </div>
         <span class="pv-disc-hint" aria-hidden="true">
           <Icon name="lyrics" :size="13" />
           点唱片进入歌词舞台
@@ -768,57 +777,66 @@ void showVolume;
   width: 5px;
 }
 
-/* ---------- 唱片 ---------- */
+/* ---------- 唱片：半透明水晶唱片 + 唱臂（仿 QQ 音乐参考图） ---------- */
 .pv-disc-stage {
   position: relative;
   flex: 1;
-  min-height: 240px;
+  min-height: 260px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 10px 0 6px;
+  padding: 8px 0 4px;
 }
 .pv-halo {
   position: absolute;
-  width: 300px;
-  height: 300px;
+  width: min(86vw, 336px);
+  height: min(86vw, 336px);
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 60px color-mix(in srgb, var(--p-primary) 18%, transparent),
+    0 0 50px color-mix(in srgb, var(--p-primary) 16%, transparent);
   pointer-events: none;
-  animation: spinSlow 30s linear infinite;
-}
-.pv-halo::before {
-  content: '';
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  margin-left: -4px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.8);
 }
 .pv-halo-2 {
-  width: 340px;
-  height: 340px;
+  width: min(94vw, 368px);
+  height: min(94vw, 368px);
   border-style: dashed;
-  border-color: rgba(255, 255, 255, 0.1);
-  animation: spinReverse 46s linear infinite;
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
 }
-.pv-halo-2::before {
-  display: none;
+.pv-turntable {
+  position: relative;
+  width: min(72vw, 296px);
+  height: min(72vw, 296px);
+  z-index: 1;
 }
 .pv-disc {
-  position: relative;
-  width: min(66vw, 272px);
-  height: min(66vw, 272px);
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
-  background: repeating-radial-gradient(circle at 50% 50%, #171a28 0 2px, #0e101b 2px 4.5px);
-  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 255, 255, 0.08),
-    0 0 70px color-mix(in srgb, var(--p-primary) 42%, transparent);
-  animation: vinylSpin 24s linear infinite;
+  border: 0;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.16) 26%, transparent 46%),
+    radial-gradient(
+      circle at 50% 52%,
+      color-mix(in srgb, var(--p-glow, #a5b0ff) 82%, #fff) 0%,
+      color-mix(in srgb, var(--p-primary) 58%, #fff) 24%,
+      color-mix(in srgb, var(--p-primary) 42%, transparent) 54%,
+      color-mix(in srgb, var(--p-accent) 28%, transparent) 80%,
+      color-mix(in srgb, var(--p-accent) 8%, transparent) 100%
+    );
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.34), 0 0 0 12px rgba(255, 255, 255, 0.055),
+    0 0 0 30px rgba(255, 255, 255, 0.028), 0 30px 64px rgba(0, 0, 0, 0.42),
+    0 0 86px color-mix(in srgb, var(--p-primary) 46%, transparent),
+    inset 0 2px 12px rgba(255, 255, 255, 0.5),
+    inset 0 -20px 44px color-mix(in srgb, var(--p-accent) 24%, transparent);
+  animation: vinylSpin 26s linear infinite;
   animation-play-state: paused;
   transition: transform var(--dur-3) var(--ease-spring), box-shadow var(--dur-3) ease;
   isolation: isolate;
@@ -833,46 +851,125 @@ void showVolume;
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: repeating-radial-gradient(circle at 50% 50%, transparent 0 6px, rgba(255, 255, 255, 0.045) 6px 7px);
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    transparent 0 6px,
+    rgba(255, 255, 255, 0.13) 6px 6.8px,
+    transparent 6.8px 13px
+  );
+  opacity: 0.62;
+  pointer-events: none;
+}
+.pv-disc-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.38), inset 0 0 34px rgba(255, 255, 255, 0.28);
   pointer-events: none;
 }
 .pv-disc-sheen {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(from 20deg, transparent 0 10%, rgba(255, 255, 255, 0.2) 14%, transparent 20% 46%, rgba(255, 255, 255, 0.12) 52%, transparent 58% 100%);
+  background: conic-gradient(
+    from 12deg,
+    transparent 0 8%,
+    rgba(255, 255, 255, 0.3) 14%,
+    transparent 22% 48%,
+    rgba(255, 255, 255, 0.18) 56%,
+    transparent 64% 100%
+  );
   mix-blend-mode: screen;
   pointer-events: none;
 }
 .pv-disc-label {
   position: absolute;
-  inset: 17%;
+  inset: 22%;
   border-radius: 50%;
   overflow: hidden;
-  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.36), inset 0 0 20px rgba(0, 0, 0, 0.3);
-  background: #0c0e18;
+  background: rgba(10, 12, 26, 0.35);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.62), 0 0 0 7px rgba(255, 255, 255, 0.18),
+    0 12px 28px rgba(0, 0, 0, 0.34);
 }
 .pv-disc-label :deep(.cover) {
   width: 100% !important;
   height: 100% !important;
 }
-.pv-disc-hole {
+/* 唱臂：右上转轴 + 斜向下的金属臂 + 唱头 */
+.pv-tonearm {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 13%;
-  height: 13%;
-  transform: translate(-50%, -50%);
+  top: -16px;
+  right: -14px;
+  width: 124px;
+  height: 248px;
+  pointer-events: none;
+  z-index: 2;
+}
+.pv-arm-pivot {
+  position: absolute;
+  top: 0;
+  left: 50px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: radial-gradient(circle, #0a0c16 0 34%, #d9dcec 38% 58%, #1a1d2c 62%);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.5);
+  background: radial-gradient(
+    circle at 34% 30%,
+    #ffffff,
+    color-mix(in srgb, var(--p-glow, #a5b0ff) 55%, #fff) 58%,
+    color-mix(in srgb, var(--p-primary) 42%, #fff)
+  );
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36), inset 0 0 0 6px rgba(255, 255, 255, 0.62),
+    inset 0 0 0 7px rgba(0, 0, 0, 0.07);
+}
+.pv-arm-swing {
+  position: absolute;
+  top: 24px;
+  left: 65px;
+  width: 6px;
+  height: 206px;
+  transform-origin: 50% 6px;
+  transform: rotate(21deg);
+}
+.pv-arm-rod {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 4px;
+  height: calc(100% - 8px);
+  margin-left: -2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.42), #ffffff 50%, rgba(255, 255, 255, 0.38));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+.pv-arm-head {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 28px;
+  height: 19px;
+  margin-left: -14px;
+  border-radius: 7px;
+  background: linear-gradient(155deg, #ffffff, color-mix(in srgb, var(--p-glow, #a5b0ff) 38%, #fff));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 -2px 3px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transform: rotate(-8deg);
+}
+.pv-arm-head::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  bottom: -2px;
+  width: 4px;
+  height: 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #dfe4f2, #8e96ac);
 }
 .pv-disc-hint {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-top: 14px;
+  margin-top: 16px;
   height: 28px;
   padding: 0 12px;
   border-radius: 999px;

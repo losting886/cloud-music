@@ -11,12 +11,26 @@ import * as ne from './netease';
  * - 任何网络失败都抛出可读的中文原因，由页面给出重试，不拖垮其它界面。
  */
 export const VAULT_BASE = 'https://test.300077.xyz/music';
+/**
+ * 接口线路：真机蜂窝网络下 HTTPS 域名偶发 TLS 握手超时，因此 API 按顺序自动回退到
+ * HTTP 域名与 IP 直连；媒体 URL 仍统一使用 HTTPS 域名（宿主 CSP 的 media-src 只放行 https）。
+ */
+const API_BASES = [VAULT_BASE, 'http://test.300077.xyz/music', 'http://38.76.190.114/music'];
+const BASE_COOLDOWN = 3 * 60 * 1000;
+/** 注意：宿主 host.http.request 的 timeout 单位是「秒」，合法范围 1..60，不能传毫秒。 */
+const API_TIMEOUT = 10;
+const COVER_BUDGET = 4500;
+const COVER_BATCH_TIMEOUT = 4;
 const UA =
   'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 const COVERS_PATH = 'data://musiclib-covers.json';
 const STATS_TTL = 30000;
 const LIST_TTL = 60000;
 const URL_TTL = 10 * 60 * 1000;
+
+/** 每个节点失败后的冷却截止时间；优先走最近可用的节点，避免每次都等超时。 */
+const baseCooldown = new Map<string, number>();
+let preferredBase = '';
 
 export interface VaultStats {
   songs: number;
@@ -55,35 +69,64 @@ const urlCache = new Map<number, { at: number; url: string }>();
 
 function describeNetworkError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  if (/timeout|timed out|time out/i.test(text)) return '连接自制音乐库超时，请稍后重试';
-  return '无法连接自制音乐库，请检查网络后重试';
+  if (/timeout|timed out|time out/i.test(text)) return '连接自制音乐库超时（已尝试备用线路），请稍后重试';
+  return '无法连接自制音乐库（已尝试备用线路），请检查网络后重试';
 }
 
-async function vaultGet<T>(path: string, timeout = 9000): Promise<T> {
-  let response;
-  try {
-    response = await httpRequest(`${VAULT_BASE}${path}`, {
-      headers: {
-        'User-Agent': UA,
-        Accept: 'application/json',
-        Referer: `${VAULT_BASE}/`
-      },
-      timeout
-    });
-  } catch (error) {
-    throw new Error(describeNetworkError(error));
-  }
+function orderedBases(): string[] {
+  const now = Date.now();
+  const all = [...API_BASES];
+  const alive = all.filter((base) => (baseCooldown.get(base) ?? 0) <= now);
+  const cooling = all.filter((base) => (baseCooldown.get(base) ?? 0) > now);
+  const head = preferredBase && alive.includes(preferredBase) ? [preferredBase] : [];
+  return [...head, ...alive.filter((base) => base !== preferredBase), ...cooling];
+}
+
+async function fetchFromBase(base: string, path: string, timeout: number): Promise<string> {
+  const response = await httpRequest(`${base}${path}`, {
+    headers: {
+      'User-Agent': UA,
+      Accept: 'application/json',
+      Referer: `${base}/`
+    },
+    timeout
+  });
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`自制音乐库返回异常（HTTP ${response.status}）`);
   }
   if (!response.body || !response.body.trim()) {
     throw new Error('自制音乐库返回了空响应');
   }
-  try {
-    return JSON.parse(response.body) as T;
-  } catch {
-    throw new Error('自制音乐库返回的数据格式异常');
+  return response.body;
+}
+
+async function vaultGet<T>(path: string, timeout = API_TIMEOUT): Promise<T> {
+  const bases = orderedBases();
+  let lastError: unknown = null;
+  for (const base of bases) {
+    try {
+      const body = await fetchFromBase(base, path, timeout);
+      let parsed: T;
+      try {
+        parsed = JSON.parse(body) as T;
+      } catch {
+        throw new Error('自制音乐库返回的数据格式异常');
+      }
+      preferredBase = base;
+      baseCooldown.delete(base);
+      return parsed;
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      // 结构性错误（4xx/格式异常）换节点也没用，直接抛出；网络/超时/5xx 冷却后尝试下一线路。
+      if (/^自制音乐库返回(异常（HTTP 4\d\d）|的数据格式异常|了空响应)/.test(message)) {
+        throw new Error(message);
+      }
+      baseCooldown.set(base, Date.now() + BASE_COOLDOWN);
+      if (preferredBase === base) preferredBase = '';
+    }
   }
+  throw new Error(describeNetworkError(lastError));
 }
 
 function encodeUrl(raw: string): string {
@@ -150,11 +193,16 @@ async function enrichCovers(tracks: ne.Track[]): Promise<ne.Track[]> {
   if (!missing.length) return tracks;
 
   let changed = false;
+  const deadline = Date.now() + COVER_BUDGET;
   // 每批 40 首，避免接口 URL 过长；单批失败不影响其它批次与列表本身。
+  // 总耗时限制在 COVER_BUDGET 内：封面是锦上添花，绝不能拖慢曲库列表本身。
   for (let i = 0; i < missing.length; i += 40) {
+    const remain = deadline - Date.now();
+    if (remain < 600) break;
     const chunk = missing.slice(i, i + 40);
     try {
-      const details = await ne.songDetail(chunk);
+      const coverTimeout = Math.max(1, Math.min(COVER_BATCH_TIMEOUT, Math.round(remain / 1000)));
+      const details = await ne.songDetail(chunk, coverTimeout);
       for (const detail of details) {
         const cover = (detail.cover || '').replace(/^http:\/\//, 'https://');
         if (cover && /^https:\/\//.test(cover)) {
@@ -249,8 +297,12 @@ export async function vaultList(params: {
   const total = Math.max(0, Math.trunc(Number(raw.total) || items.length));
   await enrichCovers(items);
   const value: VaultList = { total, items };
-  if (listCache.size >= 24) listCache.clear();
-  listCache.set(key, { at: Date.now(), value });
+  // 封面未补全时不写入列表缓存，下次进入曲库会继续补封面（已补全的会命中封面缓存）。
+  const coversIncomplete = items.some((track) => !track.cover);
+  if (!coversIncomplete) {
+    if (listCache.size >= 24) listCache.clear();
+    listCache.set(key, { at: Date.now(), value });
+  }
   return value;
 }
 

@@ -61,6 +61,23 @@ let lastFrame = 0;
 /** 静态模式（分析图不可用）时的时间相位。 */
 let phase = 0;
 let visible = true;
+/* 性能：缓存 2D 上下文与配色，避免每帧 getComputedStyle / getContext 触发样式与布局计算。 */
+let ctxCache: CanvasRenderingContext2D | null = null;
+let palette = { primary: '#5b6cf9', alt: '#ff8a5b', glow: '#a5b0ff' };
+let paletteAt = 0;
+let gradientCache: CanvasGradient | null = null;
+let gradientKey = '';
+
+function readPalette(element: HTMLCanvasElement): void {
+  const style = getComputedStyle(element);
+  palette = {
+    primary: props.color || cssVar(style, '--p-primary', '#5b6cf9'),
+    alt: props.colorAlt || cssVar(style, '--p-accent', '#ff8a5b'),
+    glow: cssVar(style, '--p-glow', props.color || '#5b6cf9')
+  };
+  paletteAt = performance.now();
+  gradientCache = null;
+}
 
 function resize(): void {
   const element = canvas.value;
@@ -69,11 +86,12 @@ function resize(): void {
   const width = element.clientWidth || 240;
   element.width = Math.max(1, Math.floor(width * dpr));
   element.height = Math.max(1, Math.floor(props.height * dpr));
-  const ctx = element.getContext('2d');
-  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (smooth.length !== props.bars) {
-    smooth = new Array(props.bars).fill(0);
-    peaks = new Array(props.bars).fill(0);
+  ctxCache = element.getContext('2d');
+  if (ctxCache) ctxCache.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gradientCache = null;
+  if (smooth.length !== (Math.trunc(Number(props.bars)) || 48)) {
+    smooth = new Array(Math.trunc(Number(props.bars)) || 48).fill(0);
+    peaks = new Array(Math.trunc(Number(props.bars)) || 48).fill(0);
   }
 }
 
@@ -85,27 +103,32 @@ function cssVar(style: CSSStyleDeclaration, name: string, fallback: string): str
 function draw(now: number): void {
   frame = requestAnimationFrame(draw);
   if (!visible) return;
-  // 约 60fps 节流：高刷屏上不必每帧画。
-  if (now - lastFrame < 15) return;
+  // 节流：播放时 30fps（视觉上足够顺滑），静止时 12fps，显著降低常驻绘制开销。
+  const interval = props.playing ? 32 : 84;
+  if (now - lastFrame < interval) return;
   lastFrame = now;
 
   const element = canvas.value;
   if (!element) return;
-  const ctx = element.getContext('2d');
+  const ctx = ctxCache || (ctxCache = element.getContext('2d'));
   if (!ctx) return;
+  // 配色最多每秒刷新一次（换歌换肤时随之过渡）。
+  if (!paletteAt || now - paletteAt > 1000) readPalette(element);
   const width = element.clientWidth || 240;
+  if (width <= 0) return;
   const height = props.height;
   ctx.clearRect(0, 0, width, height);
 
   const analyser = props.analyser();
-  const style = getComputedStyle(element);
-  const primary = props.color || cssVar(style, '--p-primary', '#5b6cf9');
-  const alt = props.colorAlt || cssVar(style, '--p-accent', '#ff8a5b');
-  const idleColor = cssVar(style, '--p-glow', primary);
+  const primary = palette.primary;
+  const alt = palette.alt;
+  const idleColor = palette.glow;
   const usableHeight = props.mirror ? height * 0.66 : height;
 
-  const count = Math.max(4, props.bars);
-  const gap = props.gap;
+  // props 可能以字符串传入（例如模板里写 gap="3"）：统一转成数字，避免「柱宽 + gap」变成字符串拼接，
+  // 那样柱子会挤在一起只铺满半个画布（真机「频谱只显示一半」的根因）。
+  const count = Math.max(4, Math.trunc(Number(props.bars)) || 48);
+  const gap = Math.max(0, Number(props.gap) || 0);
   const barWidth = Math.max(1.6, (width - gap * (count - 1)) / count);
 
   // 分析图存在但还没有能量（AudioContext 被挂起 / 音频仍在缓冲）时也走呼吸波形，
@@ -121,9 +144,14 @@ function draw(now: number): void {
     useFft = energy / Math.max(1, data.length) > 1.2;
   }
 
-  const gradient = ctx.createLinearGradient(0, usableHeight, 0, 0);
-  gradient.addColorStop(0, primary);
-  gradient.addColorStop(1, alt);
+  const gKey = `${width}|${height}|${primary}|${alt}`;
+  if (!gradientCache || gradientKey !== gKey) {
+    gradientCache = ctx.createLinearGradient(0, usableHeight, 0, 0);
+    gradientCache.addColorStop(0, primary);
+    gradientCache.addColorStop(1, alt);
+    gradientKey = gKey;
+  }
+  const gradient = gradientCache;
   ctx.fillStyle = gradient;
 
   phase += 0.045;
@@ -197,6 +225,7 @@ function onVisibility(): void {
 
 onMounted(() => {
   resize();
+  readPalette(canvas.value as HTMLCanvasElement);
   frame = requestAnimationFrame(draw);
   document.addEventListener('visibilitychange', onVisibility);
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {

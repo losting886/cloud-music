@@ -13,11 +13,17 @@ export function useSmoothPosition(): { position: ComputedRef<number>; seeking: R
   let baseAt = performance.now();
   const tick = ref(0);
   let raf = 0;
+  let lastTick = 0;
   const seeking = ref(false);
 
   function loop(): void {
     raf = requestAnimationFrame(loop);
-    if (player.value.playing && !seeking.value) tick.value = performance.now();
+    if (!player.value.playing || seeking.value) return;
+    // 性能：进度外推/逐字扫光按约 30fps 刷新即可，避免每帧触发整个歌词视图重新渲染。
+    const now = performance.now();
+    if (now - lastTick < 32) return;
+    lastTick = now;
+    tick.value = now;
   }
   raf = requestAnimationFrame(loop);
 
