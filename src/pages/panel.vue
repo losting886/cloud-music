@@ -399,6 +399,17 @@ body,
   bottom: 0;
   left: 0;
 }
+/* 弹窗视图层：panel.html 里的静态节点，脱离 Vue 的 vnode 树统一承载所有 Sheet（不拦截点击，
+   由 Sheet 内部 .sheet-root 接管；层级高于 .shell 内的舞台/迷你播放条/底栏/弹窗）。 */
+#sheet-layer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 300;
+  pointer-events: none;
+}
 </style>
 
 <style scoped>
@@ -568,7 +579,7 @@ body,
 /* ---------- Toast ---------- */
 .toast-host {
   position: absolute;
-  z-index: 120;
+  z-index: 400;
   top: calc(14px + var(--safe-top));
   left: 0;
   right: 0;

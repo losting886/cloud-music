@@ -247,7 +247,9 @@ async function resolveSource(
     const items = await readDownloadIndex().catch(() => []);
     const hit = items.find((item) => item.id === track.id && item.path);
     if (hit?.path) {
-      return { url: '', local: true, path: hit.path };
+      // 下载记录可能指向已被用户清理/迁移的文件：确认文件仍在，否则回退到在线解析，避免整首无法播放。
+      const info = await hostCall('host.fs.stat', { path: hit.path }).catch(() => null);
+      if (info && Number(info.size) > 0) return { url: '', local: true, path: hit.path };
     }
   }
   // 自制音乐库曲目：直链来自自建服务（FLAC 无损，支持 Range），不经过网易云解析。

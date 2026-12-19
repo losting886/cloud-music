@@ -103,6 +103,9 @@
       </div>
     </div>
   </div>
+  <!-- 弹窗视图层：静态节点，从文档第一帧就存在，保证任何子组件挂载时 Teleport 目标立即可用
+       （若由 Vue 模板渲染，首屏挂载阶段 .shell 尚未插入文档，Teleport 会解析不到目标而永久失效）。 -->
+  <div id="sheet-layer"></div>
   <div id="app"></div>
   <script>
     (function () {

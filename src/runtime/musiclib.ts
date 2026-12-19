@@ -306,6 +306,45 @@ export async function vaultList(params: {
   return value;
 }
 
+// ---------------------------------------------------------------------------
+// 曲库「网易云 VIP 热歌」：曲库里 fee=1 的网易云 VIP 曲目（按曲库热度排序），
+// 不是在线拉取网易云榜单 —— 展示的每一首都能直接从曲库无损播放/下载。
+// ---------------------------------------------------------------------------
+const VIP_TTL = 60 * 1000;
+let vipCache: { at: number; value: ne.Track[] } | null = null;
+
+export async function vaultVipHot(limit = 30): Promise<ne.Track[]> {
+  const maxLimit = Math.min(Math.max(Math.trunc(Number(limit) || 30), 1), 60);
+  if (vipCache && Date.now() - vipCache.at < VIP_TTL) return vipCache.value.slice(0, maxLimit);
+
+  // 曲库目前数百首，按 200/页最多翻 4 页即可覆盖全库；sort=pop 保持曲库自身的推荐热度顺序。
+  const picked: RawItem[] = [];
+  for (let page = 0; page < 4 && picked.length < 60; page++) {
+    const raw = await vaultGet<RawList>(`/api/list?limit=200&offset=${page * 200}&sort=pop`);
+    const pageItems = Array.isArray(raw.items) ? raw.items : [];
+    for (const item of pageItems) {
+      if (Math.trunc(Number(item.fee)) === 1) picked.push(item);
+      if (picked.length >= 60) break;
+    }
+    const total = Math.max(0, Math.trunc(Number(raw.total) || 0));
+    if (pageItems.length < 200 || (total > 0 && (page + 1) * 200 >= total)) break;
+  }
+
+  const result: ne.Track[] = [];
+  const seen = new Set<number>();
+  for (const item of picked) {
+    const track = toTrack(item);
+    if (!track.id || !track.name || seen.has(track.id)) continue;
+    seen.add(track.id);
+    // 保留 VIP 标记只为界面角标；曲库曲目仍通过 source='library' 免费播放与下载。
+    track.fee = 1;
+    result.push(track);
+  }
+  await enrichCovers(result);
+  vipCache = { at: Date.now(), value: result };
+  return result.slice(0, maxLimit);
+}
+
 export async function vaultSongUrl(id: number): Promise<string> {
   if (!id || !Number.isFinite(id)) throw new Error('缺少歌曲 id');
   const cached = urlCache.get(id);
@@ -338,6 +377,7 @@ export async function vaultLyric(id: number): Promise<ne.LyricResult> {
 /** 清空内存缓存（手动刷新曲库时调用）。 */
 export function clearVaultCache(): void {
   statsCache = null;
+  vipCache = null;
   listCache.clear();
   urlCache.clear();
 }

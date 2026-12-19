@@ -460,31 +460,6 @@ export async function topLists(): Promise<Playlist[]> {
   }));
 }
 
-/**
- * 网易云 VIP 热歌：取当日「热歌榜」（榜单 id 3778678）中 VIP 专享（fee=1）的曲目。
- * 接口使用兼容性更好的旧版 /api/playlist/detail（返回 200 首，字段由 toTrack 统一兼容）。
- * 结果缓存 10 分钟，避免频繁刷榜。
- */
-let vipHotCache: { at: number; tracks: Track[] } | null = null;
-export async function vipHotSongs(limit = 30): Promise<Track[]> {
-  if (vipHotCache && Date.now() - vipHotCache.at < 10 * 60 * 1000) return vipHotCache.tracks.slice(0, limit);
-  const data = await requestJson<{ result?: { tracks?: RawSong[] } }>(`${API}/playlist/detail?id=3778678`, { timeout: 15 });
-  const raw = data.result?.tracks ?? [];
-  if (!raw.length) throw new Error('网易云热歌榜暂时不可用');
-  const tracks = raw.map(toTrack).filter((track) => track.id > 0 && track.name);
-  const picked: Track[] = [];
-  const seen = new Set<number>();
-  // 先取 VIP 专享，再按榜单顺序补齐，保证版块永远有内容。
-  for (const track of [...tracks.filter((item) => item.fee === 1), ...tracks]) {
-    if (picked.length >= 30) break;
-    if (seen.has(track.id)) continue;
-    seen.add(track.id);
-    picked.push(track);
-  }
-  vipHotCache = { at: Date.now(), tracks: picked };
-  return picked.slice(0, limit);
-}
-
 /** 热搜词；接口不可用时回退到一组常驻热词，避免首页出现空块。 */
 export async function hotSearch(): Promise<string[]> {
   try {

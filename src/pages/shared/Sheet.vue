@@ -1,43 +1,57 @@
 <template>
-  <Teleport to="body">
-    <Transition name="sheet">
-      <div v-if="modelValue" class="sheet-root" role="dialog" aria-modal="true" :aria-label="title">
-        <div class="sheet-backdrop" @click="requestClose"></div>
-        <section class="sheet-panel" :style="{ maxHeight }" :class="{ bare }">
-          <header class="sheet-grab" @pointerdown="onDown">
-            <span class="sheet-bar"></span>
-          </header>
-          <header v-if="title || $slots.header" class="sheet-head" @pointerdown="onDown">
-            <div class="sheet-heading">
-              <h3 v-if="title" class="sheet-title">{{ title }}</h3>
-              <p v-if="subtitle" class="sheet-sub">{{ subtitle }}</p>
-            </div>
-            <slot name="header" />
-            <button v-if="closable" class="icon-btn sm" aria-label="关闭" @click="requestClose">
-              <Icon name="close" :size="18" />
-            </button>
-          </header>
-          <div class="sheet-body" :style="{ transform: dragY ? `translateY(${dragY}px)` : '' }">
-            <slot />
+  <Teleport to="#sheet-layer">
+    <div
+      v-if="rendered"
+      class="sheet-root"
+      :class="{ 'is-open': active }"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title || '面板'"
+      :aria-hidden="!active ? 'true' : undefined"
+    >
+      <div class="sheet-backdrop" @click="requestClose"></div>
+      <section class="sheet-panel" :class="{ bare }" :style="{ maxHeight }">
+        <header class="sheet-grab" @pointerdown="onDown">
+          <span class="sheet-bar"></span>
+        </header>
+        <header v-if="title || $slots.header" class="sheet-head" @pointerdown="onDown">
+          <div class="sheet-heading">
+            <h3 v-if="title" class="sheet-title">{{ title }}</h3>
+            <p v-if="subtitle" class="sheet-sub">{{ subtitle }}</p>
           </div>
-          <footer v-if="$slots.footer" class="sheet-foot">
-            <slot name="footer" />
-          </footer>
-        </section>
-      </div>
-    </Transition>
+          <slot name="header" />
+          <button v-if="closable" class="icon-btn sm" aria-label="关闭" @click="requestClose">
+            <Icon name="close" :size="18" />
+          </button>
+        </header>
+        <div class="sheet-body" :style="dragY ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined">
+          <slot />
+        </div>
+        <footer v-if="$slots.footer" class="sheet-foot">
+          <slot name="footer" />
+        </footer>
+      </section>
+    </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { nextTick, onUnmounted, ref, watch } from 'vue';
 import Icon from './Icon.vue';
 
 /**
- * 底部抽屉（Aurora Sheet）。
+ * 底部面板（Aurora Sheet / View）。
  *
- * 统一的浮层容器：高斯模糊背景、顶部拖拽条、跟手下拉关闭。
- * 所有二级面板（歌单操作、评论、队列、授权引导）都基于它，交互手感一致。
+ * 2.0.4 真机反馈「弹窗打开后背景变暗但内容不显示」，2.0.5 将其重写为页面内的「视图层」：
+ * - 不再 Teleport 到 body，也不再使用 <Transition>；panel.html 里放了一个静态的
+ *   #sheet-layer 节点（文档第一帧就存在，避免 Vue 首屏挂载时目标尚未入树导致 Teleport 失效），
+ *   面板以固定定位铺满整个视口；
+ * - 显隐完全由手动状态机 + 单个 class（is-open）驱动：遮罩只过渡 opacity，
+ *   面板只过渡 transform（translate3d），不涉及 backdrop-filter / filter / animation，
+ *   规避旧版 Android WebView 的合成层丢失问题；
+ * - 关闭动画结束后才卸载内容（rendered=false），关闭状态不占布局、不拦截任何点击，
+ *   不触碰音频引擎，打开面板期间音乐持续播放；
+ * - 保留顶部拖拽条：跟手拖动超过阈值即关闭。
  */
 const props = withDefaults(
   defineProps<{
@@ -49,30 +63,65 @@ const props = withDefaults(
     /** 去掉默认内边距，交给内容自己排版（例如整块列表）。 */
     bare?: boolean;
   }>(),
-  { title: '', subtitle: '', maxHeight: '84vh', closable: true, bare: false }
+  { title: '', subtitle: '', maxHeight: '86%', closable: true, bare: false }
 );
 
 const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void; (e: 'close'): void }>();
 
+/** 是否渲染内容（关闭动画结束后卸载）。 */
+const rendered = ref(false);
+/** 是否处于打开态（驱动过渡）。 */
+const active = ref(false);
 const dragY = ref(0);
+
+let openFrame = 0;
+let closeTimer = 0;
 let startY = 0;
 let tracking = false;
+
+function clearTimers(): void {
+  if (openFrame) {
+    cancelAnimationFrame(openFrame);
+    openFrame = 0;
+  }
+  window.clearTimeout(closeTimer);
+  closeTimer = 0;
+}
+
+function syncOpen(open: boolean): void {
+  clearTimers();
+  if (open) {
+    rendered.value = true;
+    active.value = false;
+    dragY.value = 0;
+    // 等 Teleport 内容与初始样式（遮罩透明、面板在屏幕下方）先渲染一帧，再加 is-open 触发过渡。
+    void nextTick(() => {
+      if (openFrame) cancelAnimationFrame(openFrame);
+      openFrame = requestAnimationFrame(() => {
+        openFrame = requestAnimationFrame(() => {
+          openFrame = 0;
+          if (props.modelValue) active.value = true;
+        });
+      });
+    });
+    return;
+  }
+  active.value = false;
+  dragY.value = 0;
+  if (rendered.value) {
+    // 关闭过渡 240ms，之后卸载节点，避免隐藏元素残留或拦截点击。
+    closeTimer = window.setTimeout(() => {
+      closeTimer = 0;
+      rendered.value = false;
+    }, 260);
+  }
+}
+
+watch(() => props.modelValue, syncOpen, { immediate: true });
 
 function requestClose(): void {
   emit('update:modelValue', false);
   emit('close');
-}
-
-function onDown(event: PointerEvent): void {
-  // 拖拽区内的按钮/输入控件优先响应自身点击，不能启动下拉手势
-  const origin = event.target as HTMLElement | null;
-  if (origin?.closest('button, a, input, textarea, select, label, [data-no-drag]')) return;
-  tracking = true;
-  startY = event.clientY;
-  dragY.value = 0;
-  window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', onUp, { once: true });
-  window.addEventListener('pointercancel', onUp, { once: true });
 }
 
 function onMove(event: PointerEvent): void {
@@ -82,32 +131,52 @@ function onMove(event: PointerEvent): void {
 }
 
 function onUp(): void {
+  if (!tracking) return;
   tracking = false;
   window.removeEventListener('pointermove', onMove);
   if (dragY.value > 96) requestClose();
   dragY.value = 0;
 }
+
+function onDown(event: PointerEvent): void {
+  // 拖拽区内的按钮/输入控件优先响应自身点击，不能启动下拉手势
+  const origin = event.target as HTMLElement | null;
+  if (origin?.closest('button, a, input, textarea, select, label, [data-no-drag]')) return;
+  tracking = true;
+  startY = event.clientY;
+  dragY.value = 0;
+  window.addEventListener('pointermove', onMove, { passive: true });
+  window.addEventListener('pointerup', onUp, { once: true });
+  window.addEventListener('pointercancel', onUp, { once: true });
+}
+
+onUnmounted(() => {
+  clearTimers();
+  window.removeEventListener('pointermove', onMove);
+  window.removeEventListener('pointerup', onUp);
+  window.removeEventListener('pointercancel', onUp);
+});
 </script>
 
 <style scoped>
 /*
- * 兼容性要点（真机 bug 修复）：
- * 旧版 Android WebView（Chrome 114 及以下）在「遮罩 + 面板」同时使用 backdrop-filter，
- * 或面板本身带持久 transform（animation-fill-mode: both）时，会出现只绘制模糊背景、
- * 面板内容整层消失的合成 bug。这里彻底不依赖 backdrop-filter：
- * - 遮罩用纯色半透明；面板用不透明实色 + 顶部高光；
- * - 进出场只用 opacity / transform 过渡，动画结束不保留 transform。
+ * 视图层实现（规避旧版 WebView 合成 bug 的要点）：
+ * - 面板/遮罩都挂在 panel.html 的静态 #sheet-layer 内（fixed 铺满视口，z-index 高于页面壳层），
+ *   不依赖 fixed + Teleport to=body，也不在 Vue 模板树上寻找锚点；
+ * - 不出现 backdrop-filter / filter / animation，遮罩与面板只做 opacity / translate3d 过渡；
+ * - 关闭状态直接卸载节点，不会残留透明层挡住下面的播放控制。
  */
 .sheet-root {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 80;
+  z-index: 1;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  pointer-events: auto;
 }
 .sheet-backdrop {
   position: absolute;
@@ -115,7 +184,12 @@ function onUp(): void {
   right: 0;
   bottom: 0;
   left: 0;
-  background: rgba(6, 8, 20, 0.58);
+  background: rgba(6, 8, 20, 0.56);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.sheet-root.is-open .sheet-backdrop {
+  opacity: 1;
 }
 .sheet-panel {
   position: relative;
@@ -123,15 +197,19 @@ function onUp(): void {
   display: flex;
   flex-direction: column;
   width: min(100%, 560px);
-  max-height: 84vh;
   border-radius: 28px 28px 0 0;
-  background: var(--surface-solid, #ffffff);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 120px);
-  border: 1px solid var(--line);
+  background-color: var(--surface-solid, #ffffff);
+  border: 1px solid var(--line, rgba(18, 20, 42, 0.08));
   border-bottom: 0;
   box-shadow: 0 -18px 60px rgba(8, 10, 30, 0.34);
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  transform: translate3d(0, 104%, 0);
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.9, 0.55);
+}
+.sheet-root.is-open .sheet-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.42s cubic-bezier(0.2, 0.92, 0.24, 1);
 }
 .sheet-grab {
   display: flex;
@@ -145,12 +223,12 @@ function onUp(): void {
   width: 42px;
   height: 5px;
   border-radius: 999px;
-  background: var(--line-strong);
-  transition: width var(--dur-2) var(--ease-spring), background var(--dur-2) ease;
+  background: var(--line-strong, rgba(18, 20, 42, 0.14));
+  transition: width 0.24s ease, background 0.24s ease;
 }
 .sheet-grab:active .sheet-bar {
   width: 56px;
-  background: var(--p-primary);
+  background: var(--p-primary, #5b6cf9);
 }
 .sheet-head {
   display: flex;
@@ -168,12 +246,12 @@ function onUp(): void {
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  color: var(--ink);
+  color: var(--ink, #12142a);
 }
 .sheet-sub {
   margin: 3px 0 0;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--muted, #6d7392);
 }
 .sheet-body {
   flex: 1;
@@ -181,7 +259,6 @@ function onUp(): void {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 0 16px 18px;
-  transition: transform 0.12s ease-out;
 }
 .sheet-panel.bare .sheet-body {
   padding: 0;
@@ -189,26 +266,15 @@ function onUp(): void {
 .sheet-foot {
   flex: none;
   padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line, rgba(18, 20, 42, 0.08));
   background: var(--surface-solid, #ffffff);
 }
 
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.22s ease;
-}
-.sheet-enter-active .sheet-panel {
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.sheet-leave-active .sheet-panel {
-  transition: transform 0.22s ease-in;
-}
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-.sheet-enter-from .sheet-panel,
-.sheet-leave-to .sheet-panel {
-  transform: translateY(100%);
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop,
+  .sheet-panel,
+  .sheet-root.is-open .sheet-panel {
+    transition-duration: 0.01ms !important;
+  }
 }
 </style>

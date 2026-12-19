@@ -80,7 +80,7 @@
       </div>
 
       <!-- 歌词滚动轨道 -->
-      <div v-else class="ly-track" :style="trackStyle">
+      <div v-else ref="trackEl" class="ly-track" :style="trackStyle">
         <div class="ly-pad" :style="{ height: focusTop + 'px' }"></div>
         <div
           v-for="(line, index) in displayLines"
@@ -377,8 +377,7 @@ function onLineClick(line: LyricLine): void {
   // 否则每次点击都会跳到 0 秒从头重播。点哪行就跳到哪行的起点，并考虑歌词偏移。
   const target = Math.max(0, line.time - offsetValue.value);
   seekTo(target + 0.01);
-  userDrifting.value = false;
-  userOffset.value = 0;
+  recenter();
 }
 
 // ---------------------------------------------------------------------------
@@ -386,12 +385,15 @@ function onLineClick(line: LyricLine): void {
 // ---------------------------------------------------------------------------
 
 const lineEls: Array<HTMLElement | null> = [];
+const trackEl = ref<HTMLElement | null>(null);
+const contentHeight = ref(0);
 const autoScroll = ref(0);
-const userOffset = ref(0);
+/** 用户手动浏览时的绝对滚动位置（px，从轨道顶部算起）。 */
+const manualScroll = ref(0);
 const userDrifting = ref(false);
 const dragging = ref(false);
 let dragStartY = 0;
-let dragStartOffset = 0;
+let dragStartScroll = 0;
 let movedDistance = 0;
 let suppressClick = false;
 let driftTimer = 0;
@@ -400,18 +402,35 @@ function setLineEl(el: unknown, index: number): void {
   lineEls[index] = (el as HTMLElement | null) ?? null;
 }
 
+/**
+ * 滚动上限：轨道总高 - 舞台高度的大部分。
+ * 轨道底部自带半屏留白，上限保证最后一行也能滚到焦点区域，
+ * 同时向下最多滚到 0（第一行停在焦点位），所以向下拖动时歌词永远不会被推出屏幕。
+ */
+function maxScrollValue(): number {
+  const h = contentHeight.value || trackEl.value?.offsetHeight || 0;
+  if (!h) return 0;
+  return Math.max(0, Math.round(h - stageH.value * 0.56));
+}
+
+/** 当前实际滚动量：自动跟随当前行，或用户手动浏览的绝对位置（始终夹在 [0, max] 内）。 */
+const scrollValue = computed(() => {
+  if (!userDrifting.value) return autoScroll.value;
+  return clamp(manualScroll.value, 0, maxScrollValue());
+});
+
 function measureScroll(): void {
+  const h = trackEl.value?.offsetHeight ?? 0;
+  if (h) contentHeight.value = h;
   const el = lineEls[activeIndex.value];
   if (!el) return;
   const top = el.offsetTop;
   const target = Math.max(0, top - stageH.value * FOCUS_RATIO);
-  // 最后一行也要能滚到焦点位置：用内容高度减去舞台可视高度做一次上限收敛。
-  const maxScroll = Math.max(0, (el.parentElement?.scrollHeight ?? top) - stageH.value * 0.55);
-  autoScroll.value = Math.min(target, Math.max(0, maxScroll + (top - target) * 0));
+  autoScroll.value = Math.min(target, maxScrollValue());
 }
 
 const trackStyle = computed(() => {
-  const y = -(autoScroll.value + userOffset.value);
+  const y = -scrollValue.value;
   return {
     transform: `translate3d(0, ${y}px, 0)`,
     transition: dragging.value || lyricPrefs.value.reduceMotion || userDrifting.value ? 'none' : 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)'
@@ -427,7 +446,7 @@ function markDrift(): void {
 function recenter(): void {
   window.clearTimeout(driftTimer);
   userDrifting.value = false;
-  userOffset.value = 0;
+  manualScroll.value = 0;
 }
 
 function onStageDown(event: PointerEvent): void {
@@ -436,7 +455,7 @@ function onStageDown(event: PointerEvent): void {
   dragging.value = true;
   movedDistance = 0;
   dragStartY = event.clientY;
-  dragStartOffset = userOffset.value;
+  dragStartScroll = scrollValue.value;
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
 }
 
@@ -445,8 +464,13 @@ function onStageMove(event: PointerEvent): void {
   const dy = event.clientY - dragStartY;
   if (Math.abs(dy) > movedDistance) movedDistance = Math.abs(dy);
   if (movedDistance < 6) return;
-  if (!userDrifting.value) userDrifting.value = true;
-  userOffset.value = clamp(dragStartOffset - dy, -2400, 900);
+  if (!userDrifting.value) {
+    // 先取当前（自动跟随时）的滚动量作为手动浏览起点，再切换到手动模式。
+    manualScroll.value = scrollValue.value;
+    userDrifting.value = true;
+  }
+  // 手指下滑（dy>0）→ 滚动量减小 → 轨道下移，显示更早的歌词；到 0 为底，不会继续把歌词推走。
+  manualScroll.value = clamp(dragStartScroll - dy, 0, maxScrollValue());
   window.clearTimeout(driftTimer);
 }
 
@@ -462,8 +486,11 @@ function onStageUp(): void {
 
 function onWheel(event: WheelEvent): void {
   if (!displayLines.value.length) return;
-  if (!userDrifting.value) userDrifting.value = true;
-  userOffset.value = clamp(userOffset.value + event.deltaY * 0.9, -2400, 900);
+  if (!userDrifting.value) {
+    manualScroll.value = scrollValue.value;
+    userDrifting.value = true;
+  }
+  manualScroll.value = clamp(manualScroll.value + event.deltaY * 0.9, 0, maxScrollValue());
   markDrift();
 }
 
@@ -631,6 +658,10 @@ onMounted(() => {
   }
   scheduleMeasure(80);
   scheduleMeasure(320);
+  // 内置字库加载完成后行高会变化，补一次测量，保证滚动上限与当前行定位准确。
+  if (document.fonts && document.fonts.ready) {
+    void document.fonts.ready.then(() => scheduleMeasure(0)).catch(() => undefined);
+  }
 });
 
 onUnmounted(() => {
@@ -918,6 +949,20 @@ void lineDuration;
 }
 .ly-line.passed {
   opacity: 0.3;
+}
+/* 手动滑动浏览时，所有行都保持可读；避免滑到远处时因沿用「非当前行」淡化而看不清。 */
+.ly.drifting .ly-line {
+  opacity: 0.66;
+}
+.ly.drifting .ly-line.near {
+  opacity: 0.78;
+}
+.ly.drifting .ly-line.far,
+.ly.drifting .ly-line.passed {
+  opacity: 0.6;
+}
+.ly.drifting .ly-line.active {
+  opacity: 1;
 }
 .ly-line.active {
   opacity: 1;

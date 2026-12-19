@@ -190,7 +190,7 @@
 
     <!-- 底部信息 -->
     <footer class="profile-foot">
-      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.4 · 用代码写成的私人音乐厅
+      <Icon name="sparkles" :size="13" /> 云音乐 · 极光 2.0.5 · 用代码写成的私人音乐厅
     </footer>
 
     <!-- 登录抽屉 -->

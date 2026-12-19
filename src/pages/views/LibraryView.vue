@@ -54,13 +54,13 @@
       <p class="vh-note"><Icon name="cloud" :size="12" /> 歌曲完全免费 · 封面来自网易云音乐 · 支持在线播放与下载转 MP3</p>
     </section>
 
-    <!-- 网易云 VIP 热歌（当日热歌榜） -->
+    <!-- 网易云 VIP 热歌（曲库内的 VIP 曲目，非在线榜单） -->
     <section v-if="hotTracks.length || hotLoading || hotFailed" class="vault-vip card">
       <header class="vv-head">
         <span class="vv-badge">VIP</span>
         <div class="vv-titles">
           <b>{{ hotDate }} 网易云 VIP 热歌</b>
-          <small>{{ hotLoading ? '正在同步今日热歌榜…' : `当日热歌榜 · VIP 专享精选 ${hotTracks.length} 首` }}</small>
+          <small>{{ hotLoading ? '正在从曲库整理 VIP 热歌…' : `曲库精选 · VIP 曲目 ${hotTracks.length} 首` }}</small>
         </div>
         <button v-if="hotTracks.length > 4" class="vv-more" @click="hotOpen = !hotOpen">
           {{ hotOpen ? '收起' : `全部 ${hotTracks.length} 首` }}
@@ -79,9 +79,9 @@
           <span class="vv-play"><Icon :name="currentId === t.id && isPlaying ? 'pause' : 'play'" :size="14" /></span>
         </button>
       </div>
-      <p v-else-if="hotLoading" class="vv-hint">正在从网易云同步今日 VIP 热歌…</p>
+      <p v-else-if="hotLoading" class="vv-hint">正在从曲库挑选 VIP 热歌…</p>
       <p v-else class="vv-hint">{{ hotFailed }}</p>
-      <p v-if="hotTracks.length" class="vv-note"><Icon name="crown" :size="12" /> VIP 曲目需登录网易云会员账号后播放 · 每日更新</p>
+      <p v-if="hotTracks.length" class="vv-note"><Icon name="crown" :size="12" /> 曲库内网易云 VIP 曲目 · 全部免费无损，可直接播放与下载</p>
     </section>
 
     <!-- 搜索 -->
@@ -275,7 +275,7 @@ const tracks = ref<Track[]>([]);
 const total = ref(0);
 const stats = ref<VaultStats | null>(null);
 
-// 网易云 VIP 热歌（2026.12.19 起）：当日热歌榜里的 VIP 专享曲目
+// 网易云 VIP 热歌（2026.12.19 起）：曲库里的网易云 VIP 曲目（fee=1），按曲库热度排序，非在线榜单
 const hotTracks = ref<Track[]>([]);
 const hotLoading = ref(false);
 const hotFailed = ref('');
@@ -293,9 +293,9 @@ async function loadHot(): Promise<void> {
   try {
     const result = await invoke<{ tracks: Track[] }>('musiclib.vipHot', { limit: 30 });
     hotTracks.value = Array.isArray(result?.tracks) ? result.tracks : [];
-    hotFailed.value = hotTracks.value.length ? '' : '今日网易云 VIP 热歌暂时没有同步到，稍后再试';
+    hotFailed.value = hotTracks.value.length ? '' : '曲库中还没有 VIP 热歌，稍后再来看看';
   } catch (error) {
-    hotFailed.value = error instanceof Error && error.message ? error.message : '网易云 VIP 热歌同步失败，请稍后重试';
+    hotFailed.value = error instanceof Error && error.message ? error.message : '曲库 VIP 热歌加载失败，请稍后重试';
   } finally {
     hotLoading.value = false;
   }
