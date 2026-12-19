@@ -2,15 +2,15 @@
   "manifestVersion": 1,
   "id": "losting886.music",
   "name": {
-    "default": "Cloud Music",
-    "zh-CN": "云音乐"
+    "default": "Cloud Music Aurora",
+    "zh-CN": "云音乐 · 极光"
   },
-  "version": "1.6.1",
+  "version": "2.0.0",
   "publisher": "losting886",
   "repository": "https://github.com/losting886/cloud-music",
   "description": {
-    "default": "A netease cloud music player inside AiCode: search, rankings, playlists, albums, favorites, downloads with local playback, comments, full-screen lyrics with glow effects, six themes, and a draggable in-app floating lyric bar. QR login and playback position memory included.",
-    "zh-CN": "在 AiCode 内听网易云音乐：搜索、榜单、歌单、专辑、收藏、下载与本地播放、评论、全屏发光歌词、六套主题，以及可拖动的应用内悬浮歌词条。支持扫码登录与播放位置记忆。"
+    "default": "Aurora 2.0 rebuild of Cloud Music for AiCode: QQ Music-inspired player and word-by-word lyric stage, cover-palette adaptive theming, draggable cross-app floating lyric window with lock mode, swipe feed, rankings, playlists, albums, artists, comments, downloads, QR login, listening stats, in-plugin membership center with expiry and check-in tasks.",
+    "zh-CN": "云音乐 2.0「极光」大版本：封面主色自适应主题、逐字卡拉 OK 歌词舞台、可拖动可锁定的跨应用悬浮歌词窗、沉浸刷歌、榜单/歌单/专辑/歌手/评论/下载/扫码登录、听歌周报与签到积分会员中心。"
   },
   "license": "MIT",
   "icon": "icons/icon.png",
@@ -135,8 +135,8 @@
           "zh-CN": "下载歌曲"
         },
         "description": {
-          "default": "Download a free track to the plugin data directory and return its path and size. Restricted tracks fail at resolve time.",
-          "zh-CN": "把免费曲目下载到插件数据目录，返回路径与大小。受限曲在解析阶段就会失败。"
+          "default": "Download a free track as MP3 into the plugin data directory, transcoding non-MP3 sources with ffmpeg and tagging title/artist/album; optionally export a copy to <workspace>/CloudMusic. Restricted tracks fail at resolve time.",
+          "zh-CN": "下载免费曲目并自动转为 MP3（源为 FLAC/M4A 时用 ffmpeg 320k 转码并写入 ID3 标签），可同时导出到手机工作目录 CloudMusic/。受限曲在解析阶段就会失败。"
         },
         "inputSchema": "schemas/download.input.json",
         "handler": "tools.download"
@@ -185,6 +185,26 @@
       {
         "id": "usage",
         "file": "skills/usage/SKILL.md"
+      }
+    ],
+    "overlay": {
+      "purpose": "跨应用显示悬浮歌词与播放控制：支持拖动、锁定防误触、迷你/标准/完整三形态，封面主色联动与逐字歌词",
+      "surfaces": [
+        {
+          "id": "player",
+          "page": "dist/pages/overlay.html",
+          "width": 356,
+          "height": 148,
+          "draggable": true,
+          "snap": "none"
+        }
+      ]
+    },
+    "hooks": [
+      {
+        "id": "boot",
+        "event": "app.started",
+        "handler": "hooks.boot"
       }
     ]
   }

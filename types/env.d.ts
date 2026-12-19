@@ -4,3 +4,5 @@
  */
 import '@jieapi/plugin-sdk/page';
 import '@jieapi/plugin-sdk/page/vue';
+
+declare module '*.css';

@@ -1,7 +1,16 @@
 {
   "type": "object",
   "properties": {
-    "id": {"type": "integer", "description": "歌曲 id"}
+    "id": {
+      "type": "integer",
+      "description": "歌曲 id"
+    },
+    "workspace": {
+      "type": "string",
+      "description": "可选：手机工作目录的真实路径，提供时同时导出 MP3 到 <workspace>/CloudMusic"
+    }
   },
-  "required": ["id"]
+  "required": [
+    "id"
+  ]
 }

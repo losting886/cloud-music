@@ -3,7 +3,9 @@ import * as ne from '../runtime/netease';
 import * as lib from '../runtime/library';
 import * as player from '../runtime/player';
 import * as dl from '../runtime/download';
-import * as island from '../runtime/island';
+import * as overlay from '../runtime/overlay';
+import * as vip from '../runtime/vip';
+import { parseLyrics } from '../shared/lyrics';
 
 /** 页面传参一律当不可信输入：数字用 toInt 兜底，字符串截断长度。 */
 function toInt(value: unknown, fallback = 0): number {
@@ -14,6 +16,7 @@ function toInt(value: unknown, fallback = 0): number {
 function toText(value: unknown, max = 200): string {
   return String(value ?? '').slice(0, max);
 }
+
 
 function toTrack(value: unknown): ne.Track {
   const raw = (value ?? {}) as Partial<ne.Track>;
@@ -27,6 +30,22 @@ function toTrack(value: unknown): ne.Track {
     fee: toInt(raw.fee),
     artistIds: Array.isArray(raw.artistIds) ? raw.artistIds.map((id) => toInt(id)).slice(0, 8) : [],
     albumId: toInt(raw.albumId)
+  };
+}
+
+function toPlaylist(value: unknown): ne.Playlist {
+  const raw = (value ?? {}) as Partial<ne.Playlist>;
+  return {
+    id: toInt(raw.id),
+    name: toText(raw.name, 200),
+    cover: toText(raw.cover, 500),
+    trackCount: toInt(raw.trackCount),
+    creator: toText(raw.creator, 120),
+    updateFrequency: toText(raw.updateFrequency, 60),
+    description: toText(raw.description, 500),
+    playCount: toInt(raw.playCount),
+    publishTime: toInt(raw.publishTime),
+    tags: toText(raw.tags, 120)
   };
 }
 
@@ -49,60 +68,68 @@ async function currentDataDir(): Promise<string> {
   return lastDataDir || player.getState().dataDir || '';
 }
 
+/** 主面板提取的封面调色板缓存：trackId -> palette。 */
+let lastPalette: Record<string, unknown> | null = null;
+let lastPaletteTrackId = 0;
+
 /** 只推状态，不重复拉歌词与收藏；用于高频的进度同步。 */
-async function pushIslandState(): Promise<void> {
-  const settings = await island.readSettings().catch(() => null);
+async function pushOverlayState(): Promise<void> {
+  const settings = await overlay.readSettings().catch(() => null);
   if (!settings || !settings.enabled || settings.effective !== 'overlay') return;
-  await hostCall('host.overlay.postMessage', {
-    surface: island.ISLAND_SURFACE,
-    payload: { type: 'player.state', state: player.getState() }
-  } as never).catch(() => undefined);
+  await overlay.postToOverlay({ type: 'player.state', state: player.getState() });
 }
 
-/** 把状态、歌词、收藏一次性推给浮层；浮层没有 invoke，只能这样给数据。 */
-async function pushIslandSnapshot(): Promise<void> {
-  await pushIslandState();
+/** 把状态、歌词、收藏、设置、调色板一次性推给浮层；浮层没有 invoke，只能这样给数据。 */
+async function pushOverlaySnapshot(): Promise<void> {
+  const settings = await overlay.readSettings().catch(() => null);
+  if (!settings || !settings.enabled || settings.effective !== 'overlay') return;
+  const state = player.getState();
+  await overlay.postToOverlay({ type: 'player.state', state });
+  await overlay.postToOverlay({
+    type: 'overlay.settings',
+    settings: {
+      mode: settings.mode,
+      locked: settings.locked,
+      showTranslation: settings.showTranslation,
+      showSpectrum: settings.showSpectrum,
+      opacity: settings.opacity,
+      paletteLinked: settings.paletteLinked
+    }
+  });
 
   const track = player.currentTrack();
-  if (!track) return;
-  try {
-    const lines = await ne.lyric(track.id);
-    await hostCall('host.overlay.postMessage', {
-      surface: island.ISLAND_SURFACE,
-      payload: { type: 'player.lyric', lyricLines: parseLyricLines(lines.lyric) }
-    } as never).catch(() => undefined);
-  } catch {
-    await hostCall('host.overlay.postMessage', {
-      surface: island.ISLAND_SURFACE,
-      payload: { type: 'player.lyric', lyricLines: [] }
-    } as never).catch(() => undefined);
+  if (track) {
+    try {
+      const bundle = await ne.lyric(track.id);
+      const lines = parseLyrics({
+        lyric: bundle.lyric,
+        translation: bundle.translation,
+        yrc: bundle.yrc,
+        romalrc: bundle.romalrc
+      });
+      await overlay.postToOverlay({ type: 'player.lyric', trackId: track.id, lines });
+    } catch {
+      await overlay.postToOverlay({ type: 'player.lyric', trackId: track.id, lines: [] });
+    }
+  } else {
+    await overlay.postToOverlay({ type: 'player.lyric', trackId: 0, lines: [] });
   }
 
   const library = await lib.readLibrary();
-  await hostCall('host.overlay.postMessage', {
-    surface: island.ISLAND_SURFACE,
-    payload: { type: 'player.favorites', favorites: library.favorites.slice(0, 100) }
-  } as never).catch(() => undefined);
+  await overlay.postToOverlay({ type: 'player.favorites', favorites: library.favorites.slice(0, 120) });
+  if (lastPalette && track && lastPaletteTrackId === track.id) {
+    await overlay.postToOverlay({ type: 'player.palette', trackId: track.id, palette: lastPalette });
+  }
 }
 
-/** 与页面侧同一套 LRC 解析，保证浮层和主面板高亮的行一致。 */
-function parseLyricLines(raw: string): Array<{ time: number; text: string }> {
-  const lines: Array<{ time: number; text: string }> = [];
-  const pattern = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
-  for (const line of raw.split('\n')) {
-    pattern.lastIndex = 0;
-    const matches = [...line.matchAll(pattern)];
-    if (!matches.length) continue;
-    const text = line.replace(pattern, '').trim();
-    if (!text) continue;
-    for (const match of matches) {
-      const minutes = Number(match[1]);
-      const seconds = Number(match[2]);
-      const ms = Number(match[3] ?? 0);
-      lines.push({ time: minutes * 60 + seconds + ms / 1000, text });
-    }
+/** 从收藏库里挑出与偏爱匹配的曲目，用于「偏好」设置后的轻量推荐。 */
+function tasteScore(track: ne.Track, taste: lib.TastePrefs): number {
+  let score = 0;
+  const haystack = `${track.name} ${track.artist} ${track.album}`.toLowerCase();
+  for (const word of [...taste.genres, ...taste.moods, ...taste.artists]) {
+    if (word && haystack.includes(word.toLowerCase())) score += 1;
   }
-  return lines.sort((a, b) => a.time - b.time);
+  return score;
 }
 
 export const handlers: Record<string, PluginHandler> = {
@@ -112,19 +139,25 @@ export const handlers: Record<string, PluginHandler> = {
   'search.songs': async (args) => {
     const keyword = toText(args.keyword, 100);
     if (!keyword) return { tracks: [] };
-    return { tracks: await ne.searchSongs(keyword, Math.min(toInt(args.limit, 30) || 30, 100)) };
+    return { tracks: await ne.searchSongs(keyword, Math.min(toInt(args.limit, 30) || 30, 100), toInt(args.offset, 0)) };
   },
 
   'search.playlists': async (args) => {
     const keyword = toText(args.keyword, 100);
     if (!keyword) return { playlists: [] };
-    return { playlists: await ne.searchPlaylists(keyword) };
+    return { playlists: await ne.searchPlaylists(keyword, Math.min(toInt(args.limit, 20) || 20, 40)) };
+  },
+
+  'search.albums': async (args) => {
+    const keyword = toText(args.keyword, 100);
+    if (!keyword) return { albums: [] };
+    return { albums: await ne.searchAlbums(keyword, Math.min(toInt(args.limit, 20) || 20, 40)) };
   },
 
   'search.artists': async (args) => {
     const keyword = toText(args.keyword, 100);
     if (!keyword) return { artists: [] };
-    return { artists: await ne.searchArtists(keyword) };
+    return { artists: await ne.searchArtists(keyword, Math.min(toInt(args.limit, 20) || 20, 40)) };
   },
 
   'search.hot': async () => ({ words: await ne.hotSearch().catch(() => []) }),
@@ -135,6 +168,10 @@ export const handlers: Record<string, PluginHandler> = {
 
   'search.remember': async (args) => ({
     recent: await lib.addRecentSearch(toText(args.keyword, 100))
+  }),
+
+  'search.removeRecent': async (args) => ({
+    recent: await lib.removeRecentSearch(toText(args.keyword, 60))
   }),
 
   // -------------------------------------------------------------------------
@@ -153,7 +190,16 @@ export const handlers: Record<string, PluginHandler> = {
   'song.lyric': async (args) => {
     const id = toInt(args.id);
     if (!id) throw new Error('缺少歌曲 id');
-    return ne.lyric(id);
+    const bundle = await ne.lyric(id);
+    return {
+      ...bundle,
+      lines: parseLyrics({
+        lyric: bundle.lyric,
+        translation: bundle.translation,
+        yrc: bundle.yrc,
+        romalrc: bundle.romalrc
+      })
+    };
   },
 
   'song.similar': async (args) => ({
@@ -161,7 +207,9 @@ export const handlers: Record<string, PluginHandler> = {
   }),
 
   'song.comments': async (args) => ({
-    comments: await ne.comments(toInt(args.id), toInt(args.offset, 0), Math.min(toInt(args.limit, 20) || 20, 50))
+    comments: await ne
+      .comments(toInt(args.id), toInt(args.offset, 0), Math.min(toInt(args.limit, 20) || 20, 50))
+      .catch(() => [])
   }),
 
   'song.similarPlaylists': async (args) => ({
@@ -176,7 +224,17 @@ export const handlers: Record<string, PluginHandler> = {
 
   'playlist.toplists': async () => ({ lists: await ne.topLists() }),
 
-  'playlist.recommend': async () => ({ playlists: await ne.recommendPlaylists(12).catch(() => []) }),
+  'playlist.recommend': async (args) => ({
+    playlists: await ne.recommendPlaylists(Math.min(toInt(args.limit, 12) || 12, 30)).catch(() => [])
+  }),
+
+  'playlist.newAlbums': async (args) => ({
+    albums: await ne.newAlbums(Math.min(toInt(args.limit, 12) || 12, 30)).catch(() => [])
+  }),
+
+  'playlist.category': async (args) => ({
+    playlists: await ne.categoryPlaylists(toText(args.category, 30) || '流行', Math.min(toInt(args.limit, 12) || 12, 30)).catch(() => [])
+  }),
 
   'album.detail': async (args) => {
     const id = toInt(args.id);
@@ -188,16 +246,51 @@ export const handlers: Record<string, PluginHandler> = {
 
   'artist.albums': async (args) => ({ albums: await ne.artistAlbums(toInt(args.id)) }),
 
+  'artist.detail': async (args) => ({ artist: await ne.artistDetail(toInt(args.id)) }),
+
   // -------------------------------------------------------------------------
   // 本地曲库
   // -------------------------------------------------------------------------
   'library.state': async () => lib.readLibrary(),
+
+  /** 首页/发现页一次拿齐需要的内容，减少首屏往返。 */
+  'home.feed': async (args) => {
+    const [recommend, ranks, albums, hot] = await Promise.all([
+      ne.recommendPlaylists(Math.min(toInt(args.limit, 10) || 10, 20)).catch(() => []),
+      ne.topLists().catch(() => []),
+      ne.newAlbums(10).catch(() => []),
+      ne.hotSearch().catch(() => [])
+    ]);
+    const library = await lib.readLibrary();
+    const pool = [...library.favorites, ...library.history.map((item) => item.track)];
+    const seen = new Set<number>();
+    const picks: ne.Track[] = [];
+    for (const item of pool) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      picks.push(item);
+      if (picks.length >= 12) break;
+    }
+    const taste = library.taste;
+    const hasTaste = taste.genres.length + taste.moods.length + taste.artists.length > 0;
+    if (picks.length) {
+      picks.sort((a, b) => tasteScore(b, taste) - tasteScore(a, taste));
+    }
+    return { recommend, ranks: ranks.slice(0, 12), albums, hot: hot.slice(0, 12), picks, hasTaste };
+  },
+
   'library.favorite': async (args) => lib.toggleFavorite(toTrack(args.track)),
 
   'library.recordPlay': async (args) => {
     await lib.recordPlay(toTrack(args.track));
     return { ok: true };
   },
+
+  'library.addListening': async (args) => {
+    return lib.addListening(Number(args.seconds) || 0, args.track ? toTrack(args.track) : player.currentTrack());
+  },
+
+  'library.stats': async () => lib.getStatsReport(),
 
   'library.clearHistory': async () => {
     await lib.clearHistory();
@@ -225,7 +318,7 @@ export const handlers: Record<string, PluginHandler> = {
   }),
 
   'library.savePlaylistRef': async (args) => {
-    await lib.savePlaylistRef(args.playlist as ne.Playlist);
+    await lib.savePlaylistRef(toPlaylist(args.playlist));
     return { ok: true };
   },
 
@@ -235,7 +328,7 @@ export const handlers: Record<string, PluginHandler> = {
   },
 
   'library.saveAlbumRef': async (args) => {
-    await lib.saveAlbumRef(args.album as ne.Playlist);
+    await lib.saveAlbumRef(toPlaylist(args.album));
     return { ok: true };
   },
 
@@ -245,7 +338,12 @@ export const handlers: Record<string, PluginHandler> = {
   },
 
   'library.saveArtistRef': async (args) => {
-    await lib.saveArtistRef(args.artist as { id: number; name: string; cover: string });
+    const artist = (args.artist ?? {}) as { id?: number; name?: string; cover?: string };
+    await lib.saveArtistRef({
+      id: toInt(artist.id),
+      name: toText(artist.name, 80),
+      cover: toText(artist.cover, 500)
+    });
     return { ok: true };
   },
 
@@ -260,18 +358,75 @@ export const handlers: Record<string, PluginHandler> = {
   },
 
   // -------------------------------------------------------------------------
+  // 偏好与品味
+  // -------------------------------------------------------------------------
+  'prefs.set': async (args) => {
+    const raw = (args.prefs ?? {}) as Record<string, unknown>;
+    const patch: Partial<lib.AppPrefs> = {};
+    if (raw.themeMode === 'light' || raw.themeMode === 'dark' || raw.themeMode === 'auto') patch.themeMode = raw.themeMode;
+    if (typeof raw.themePreset === 'string') patch.themePreset = raw.themePreset.slice(0, 30);
+    if (raw.quality === 'standard' || raw.quality === 'higher' || raw.quality === 'exhigh') patch.quality = raw.quality;
+    if (typeof raw.eqPreset === 'string') patch.eqPreset = raw.eqPreset.slice(0, 20);
+    if (Array.isArray(raw.eqGains)) patch.eqGains = raw.eqGains.slice(0, 10).map((n) => Math.max(-12, Math.min(12, Number(n) || 0)));
+    if (typeof raw.haptics === 'boolean') patch.haptics = raw.haptics;
+    if (typeof raw.overlayOpacity === 'number') patch.overlayOpacity = Math.max(0.3, Math.min(1, raw.overlayOpacity));
+    if (typeof raw.autoCarousel === 'boolean') patch.autoCarousel = raw.autoCarousel;
+    if (typeof raw.showCover === 'boolean') patch.showCover = raw.showCover;
+    if (raw.lyric && typeof raw.lyric === 'object') {
+      const lyricRaw = raw.lyric as Record<string, unknown>;
+      const lyric: Partial<lib.LyricPrefs> = {};
+      if (typeof lyricRaw.size === 'number') lyric.size = Math.max(18, Math.min(40, lyricRaw.size));
+      if (typeof lyricRaw.gap === 'number') lyric.gap = Math.max(10, Math.min(56, lyricRaw.gap));
+      if (lyricRaw.align === 'left' || lyricRaw.align === 'center') lyric.align = lyricRaw.align;
+      if (typeof lyricRaw.offset === 'number') lyric.offset = Math.max(-3, Math.min(3, lyricRaw.offset));
+      if (typeof lyricRaw.showTrans === 'boolean') lyric.showTrans = lyricRaw.showTrans;
+      if (typeof lyricRaw.showRoman === 'boolean') lyric.showRoman = lyricRaw.showRoman;
+      if (typeof lyricRaw.reduceMotion === 'boolean') lyric.reduceMotion = lyricRaw.reduceMotion;
+      patch.lyric = lyric as lib.LyricPrefs;
+    }
+    return { prefs: await lib.setPrefs(patch) };
+  },
+
+  'taste.set': async (args) => {
+    const pick = (value: unknown): string[] =>
+      (Array.isArray(value) ? value : []).map((item) => toText(item, 30)).filter(Boolean).slice(0, 20);
+    return {
+      taste: await lib.setTaste({
+        genres: pick(args.genres),
+        moods: pick(args.moods),
+        artists: pick(args.artists)
+      })
+    };
+  },
+
+  // -------------------------------------------------------------------------
+  // 畅听会员（插件内权益）
+  // -------------------------------------------------------------------------
+  'vip.status': async () => vip.getVipStatus(),
+
+  'vip.checkin': async () => vip.checkin(),
+
+  'vip.claimTask': async (args) => vip.claimTask(toText(args.id, 30)),
+
+  'vip.redeem': async (args) => vip.redeem(toText(args.id, 40)),
+
+  // -------------------------------------------------------------------------
   // 下载
   // -------------------------------------------------------------------------
-  'download.track': async (args) => dl.downloadTrack(toTrack(args.track), await currentCookie(), toText(args.dataDir, 500)),
+  'download.track': async (args) =>
+    dl.downloadTrack(
+      toTrack(args.track),
+      await currentCookie(),
+      toText(args.dataDir, 500) || (await currentDataDir()),
+      toText(args.workspace, 500)
+    ),
 
   'download.list': async () => ({ items: await dl.readDownloads() }),
 
   /**
    * 把已下载文件映射成本地可播放地址。
-   *
    * 插件页 CSP 的 media-src 只放行 self/data/blob/https，不放行 http，
-   * 所以 127.0.0.1 的本地 HTTP 服务在 WebView 里会被拦。
-   * 这里改成给页面一个 data:// 可读路径 + 分片接口，由页面拼成 Blob 播放。
+   * 所以给页面一个 data:// 可读路径 + 分片接口，由页面拼成 Blob 播放。
    */
   'download.source': async (args) => {
     const id = toInt(args.id);
@@ -298,8 +453,7 @@ export const handlers: Record<string, PluginHandler> = {
     const length = Math.min(CHUNK_BYTES, Math.max(0, size - offset));
     if (length <= 0) return { base64: '', offset, size, done: true };
     // 宿主只能整文件读，所以用 bash 截取片段后转 base64，避免把整首读进内存。
-    const command =
-      `dd if='${shellQuote(path)}' bs=1 skip=${offset} count=${length} 2>/dev/null | base64 -w0`;
+    const command = `dd if='${shellQuote(path)}' bs=1 skip=${offset} count=${length} 2>/dev/null | base64 -w0`;
     const result = await hostCall('host.bash', { command, timeout: 60 });
     if (result.exitCode !== 0) throw new Error('读取分片失败');
     return {
@@ -324,8 +478,15 @@ export const handlers: Record<string, PluginHandler> = {
     const state = await ne.qrCheck(toText(args.key, 80));
     if (state.code === 803 && state.cookie) {
       await ne.saveCookie(state.cookie);
-      const info = await ne.accountInfo(state.cookie).catch(() => ({ ok: false, nickname: '', userId: 0 }));
-      return { ...state, cookie: undefined, loggedIn: info.ok, nickname: info.nickname || state.nickname || '', userId: info.userId };
+      const info = await ne.accountInfo(state.cookie).catch(() => null);
+      return {
+        ...state,
+        cookie: undefined,
+        loggedIn: Boolean(info?.ok),
+        nickname: info?.nickname || state.nickname || '',
+        userId: info?.userId ?? 0,
+        avatarUrl: info?.avatarUrl ?? ''
+      };
     }
     return state;
   },
@@ -339,7 +500,7 @@ export const handlers: Record<string, PluginHandler> = {
     const info = await ne.accountInfo(cookie);
     if (!info.ok) throw new Error('cookie 无效或已过期');
     await ne.saveCookie(cookie);
-    return { ok: true, nickname: info.nickname, userId: info.userId };
+    return { ok: true, nickname: info.nickname, userId: info.userId, avatarUrl: info.avatarUrl };
   },
 
   'account.logout': async () => {
@@ -349,9 +510,50 @@ export const handlers: Record<string, PluginHandler> = {
 
   'account.status': async () => {
     const cookie = await currentCookie();
-    if (!cookie) return { loggedIn: false, nickname: '', userId: 0 };
-    const info = await ne.accountInfo(cookie).catch(() => ({ ok: false, nickname: '', userId: 0 }));
-    return { loggedIn: info.ok, nickname: info.nickname, userId: info.userId };
+    if (!cookie) {
+      return {
+        loggedIn: false,
+        nickname: '',
+        userId: 0,
+        avatarUrl: '',
+        signature: '',
+        vipType: 0,
+        follows: 0,
+        followeds: 0,
+        listenSongs: 0,
+        createTime: 0,
+        level: 0
+      };
+    }
+    const info = await ne.accountInfo(cookie).catch(() => null);
+    if (!info?.ok) {
+      return {
+        loggedIn: false,
+        nickname: '',
+        userId: 0,
+        avatarUrl: '',
+        signature: '',
+        vipType: 0,
+        follows: 0,
+        followeds: 0,
+        listenSongs: 0,
+        createTime: 0,
+        level: 0
+      };
+    }
+    return {
+      loggedIn: true,
+      nickname: info.nickname,
+      userId: info.userId,
+      avatarUrl: info.avatarUrl,
+      signature: info.signature,
+      vipType: info.vipType,
+      follows: info.follows,
+      followeds: info.followeds,
+      listenSongs: info.listenSongs,
+      createTime: info.createTime,
+      level: info.level
+    };
   },
 
   'account.playlists': async () => {
@@ -375,7 +577,7 @@ export const handlers: Record<string, PluginHandler> = {
     if (typeof args.dataDir === 'string' && args.dataDir) lastDataDir = args.dataDir;
     const result = await player.runCommand(args as never);
     // 浮层在播时同步一次快照，保证两边界面一致。
-    if (player.getState().engine === 'overlay') await pushIslandSnapshot();
+    if (player.getState().engine === 'overlay') await pushOverlaySnapshot();
     return result;
   },
 
@@ -387,28 +589,98 @@ export const handlers: Record<string, PluginHandler> = {
   /** 页面挂载后拉一次，补上启动阶段错过的 audio.command。 */
   'player.lastCommand': async () => player.getLastAudioCommand(),
 
+  'player.status': async (args) => {
+    await player.applyAudioStatus(
+      {
+        playing: typeof args.playing === 'boolean' ? args.playing : undefined,
+        position: typeof args.position === 'number' ? args.position : undefined,
+        duration: typeof args.duration === 'number' ? args.duration : undefined,
+        ended: args.ended === true,
+        error: typeof args.error === 'string' ? args.error : undefined
+      },
+      args.from === 'overlay' ? 'overlay' : 'panel'
+    );
+    // 进度与状态一变就推给浮层，否则浮层的歌词与进度会一直滞后。
+    if (args.from !== 'overlay') await pushOverlayState();
+    return { ok: true };
+  },
+
+  /** 主面板从封面提取出的主色板，转发给浮层，让跨应用歌词窗与播放页同色。 */
+  'player.palette': async (args) => {
+    const trackId = toInt(args.trackId);
+    const palette = (args.palette ?? null) as Record<string, unknown> | null;
+    if (!trackId || !palette) return { ok: false };
+    lastPalette = palette;
+    lastPaletteTrackId = trackId;
+    const track = player.currentTrack();
+    if (track && track.id === trackId) {
+      await overlay.postToOverlay({ type: 'player.palette', trackId, palette });
+    }
+    return { ok: true };
+  },
+
+  /**
+   * 面板与浮层之间的「交接」：2.0 起音频固定由主面板承载，
+   * 浮层只作为跨应用遥控器与歌词显示器，这里只同步一次快照。
+   */
+  'player.handoff': async (args) => {
+    const settings = await overlay.readSettings();
+    if (args.to === 'overlay' && settings.enabled && settings.effective === 'overlay') {
+      player.getState().overlayVisible = true;
+      await pushOverlaySnapshot();
+      return { ok: true, engine: 'panel' };
+    }
+    if (args.to !== 'overlay') {
+      player.getState().overlayVisible = settings.effective === 'overlay';
+    }
+    return { ok: true, engine: 'panel' };
+  },
+
   // -------------------------------------------------------------------------
-  // 灵动岛
+  // 悬浮歌词窗（保留 island.* 历史命名，内部已升级为 overlay 模块）
   // -------------------------------------------------------------------------
-  'island.settings': async () => island.readSettings(),
+  'island.settings': async () => overlay.readSettings(),
+
+  'overlay.guide': async (args) => overlay.explainOverlayError(toText(args.error, 200)),
 
   'island.ensure': async (args) => {
-    const result = await island.ensureOverlay(args.force === true);
+    const result = await overlay.ensureOverlay(args.force === true);
+    if (result.mode === 'overlay') {
+      player.getState().overlayVisible = true;
+      await vip.markOverlayOpened().catch(() => undefined);
+      await pushOverlaySnapshot();
+    }
     return result;
   },
 
   'island.update': async (args) => {
-    const patch: Partial<island.IslandSettings> = {};
+    const patch: overlay.UpdatePatch = {};
     if (typeof args.enabled === 'boolean') patch.enabled = args.enabled;
     if (args.preferred === 'inApp' || args.preferred === 'overlay') patch.preferred = args.preferred;
+    if (args.mode === 'mini' || args.mode === 'standard' || args.mode === 'full') patch.mode = args.mode;
+    if (typeof args.locked === 'boolean') patch.locked = args.locked;
+    if (typeof args.showTranslation === 'boolean') patch.showTranslation = args.showTranslation;
+    if (typeof args.showSpectrum === 'boolean') patch.showSpectrum = args.showSpectrum;
+    if (args.visibilityPolicy === 'always' || args.visibilityPolicy === 'foreground' || args.visibilityPolicy === 'background') {
+      patch.visibilityPolicy = args.visibilityPolicy;
+    }
+    if (typeof args.paletteLinked === 'boolean') patch.paletteLinked = args.paletteLinked;
+    if (typeof args.opacity === 'number') patch.opacity = args.opacity;
     if (typeof args.offsetTop === 'number') patch.offsetTop = args.offsetTop;
     if (typeof args.scale === 'number') patch.scale = args.scale;
-    if (typeof args.opacity === 'number') patch.opacity = args.opacity;
-    return island.updateSettings(patch);
+    if (typeof args.legacyOpacity === 'number') patch.legacyOpacity = args.legacyOpacity;
+    const result = await overlay.updateSettings(patch);
+    if (result.settings.effective === 'overlay') {
+      // 开关翻译、透明度、配色联动等都要让浮层立刻感知，统一推全量快照。
+      await pushOverlaySnapshot();
+    }
+    return result;
   },
 
   'island.close': async () => {
-    await island.closeOverlay();
+    await overlay.closeOverlay();
+    player.getState().overlayVisible = false;
+    if (player.getState().engine === 'overlay') await player.setEngine('panel');
     return { ok: true };
   },
 
@@ -424,40 +696,61 @@ export const handlers: Record<string, PluginHandler> = {
     const result = await player.runCommand({
       action: 'resume',
       position: saved.position,
-      dataDir: toText(saved.dataDir, 500)
+      dataDir: toText(saved.dataDir, 500) || lastDataDir
     });
     return { resumed: result.ok, position: saved.position, message: result.message };
   },
 
-  'player.status': async (args) => {
-    await player.applyAudioStatus(
-      {
-        playing: typeof args.playing === 'boolean' ? args.playing : undefined,
-        position: typeof args.position === 'number' ? args.position : undefined,
-        duration: typeof args.duration === 'number' ? args.duration : undefined,
-        ended: args.ended === true,
-        error: typeof args.error === 'string' ? args.error : undefined
-      },
-      args.from === 'overlay' ? 'overlay' : 'panel'
-    );
-    // 进度与状态一变就推给浮层，否则浮层的歌词与进度会一直滞后。
-    if (args.from !== 'overlay') await pushIslandState();
-    return { ok: true };
-  },
-
-  /** 悬浮窗把交互回传给进程，再由进程推给所有已打开页面。 */
+  // -------------------------------------------------------------------------
+  // 浮层消息（浮层页面没有 invoke，所有交互走这里）
+  // -------------------------------------------------------------------------
   'overlay.message': async (args) => {
     const payload = (args.payload ?? {}) as Record<string, unknown>;
 
     // 浮层就绪：把全量状态推过去，避免浮层先加载时空白。
     if (payload.type === 'overlay.ready') {
       await player.restore();
-      await pushIslandSnapshot();
+      const state = player.getState();
+      state.overlayVisible = true;
+      await pushOverlaySnapshot();
       return { ok: true };
     }
 
     if (payload.type === 'overlay.closed') {
-      await island.closeOverlay();
+      await overlay.closeOverlay();
+      return { ok: true };
+    }
+
+    if (payload.type === 'overlay.request') {
+      await pushOverlaySnapshot();
+      return { ok: true };
+    }
+
+    if (payload.type === 'overlay.resize') {
+      const mode = payload.mode === 'mini' || payload.mode === 'standard' || payload.mode === 'full' ? payload.mode : undefined;
+      const locked = typeof payload.locked === 'boolean' ? payload.locked : undefined;
+      const result = await overlay.updateSettings({ ...(mode ? { mode } : {}), ...(locked !== undefined ? { locked } : {}) });
+      await pushOverlaySnapshot();
+      return { ok: true, settings: result.settings, error: result.error };
+    }
+
+    if (payload.type === 'overlay.settings') {
+      const patch = (payload.patch ?? {}) as Record<string, unknown>;
+      const result = await overlay.updateSettings({
+        showTranslation: typeof patch.showTranslation === 'boolean' ? patch.showTranslation : undefined,
+        showSpectrum: typeof patch.showSpectrum === 'boolean' ? patch.showSpectrum : undefined,
+        paletteLinked: typeof patch.paletteLinked === 'boolean' ? patch.paletteLinked : undefined,
+        opacity: typeof patch.opacity === 'number' ? patch.opacity : undefined,
+        locked: typeof patch.locked === 'boolean' ? patch.locked : undefined,
+        mode: patch.mode === 'mini' || patch.mode === 'standard' || patch.mode === 'full' ? patch.mode : undefined
+      });
+      await pushOverlaySnapshot();
+      return { ok: true, settings: result.settings, error: result.error };
+    }
+
+    if (payload.type === 'overlay.panel') {
+      // 浮层里点「打开播放页」等动作转给主面板。
+      emit('overlay.action', payload as never);
       return { ok: true };
     }
 
@@ -467,7 +760,7 @@ export const handlers: Record<string, PluginHandler> = {
         ...command,
         dataDir: await currentDataDir()
       } as never);
-      await pushIslandSnapshot();
+      await pushOverlaySnapshot();
       return result;
     }
 
@@ -514,7 +807,12 @@ export const tools: Record<string, PluginHandler> = {
     const id = toInt(args.id);
     if (!id) throw new Error('缺少歌曲 id');
     const result = await ne.lyric(id);
-    return { lyric: result.lyric.slice(0, 20000), translation: result.translation.slice(0, 20000) };
+    const lines = parseLyrics(result);
+    return {
+      lyric: result.lyric.slice(0, 20000),
+      translation: result.translation.slice(0, 20000),
+      hasWordByWord: lines.some((line) => line.words.length > 1)
+    };
   },
 
   'tools.library': async () => {
@@ -522,7 +820,8 @@ export const tools: Record<string, PluginHandler> = {
     return {
       favorites: state.favorites.length,
       playlists: state.playlists.map((item) => ({ name: item.name, count: item.tracks.length })),
-      history: state.history.length
+      history: state.history.length,
+      totalSeconds: state.stats.totalSeconds
     };
   },
 
@@ -570,8 +869,8 @@ export const tools: Record<string, PluginHandler> = {
     const detail = await ne.songDetail([id]);
     const track = detail[0];
     if (!track) throw new Error('歌曲不存在');
-    const item = await dl.downloadTrack(track, await currentCookie(), toText(args.dataDir, 500));
-    return { path: item.path, size: item.size };
+    const item = await dl.downloadTrack(track, await currentCookie(), toText(args.dataDir, 500) || (await currentDataDir()), toText(args.workspace, 500));
+    return { path: item.path, size: item.size, format: item.format, exportPath: item.exportPath || '' };
   },
 
   'tools.comments': async (args) => {

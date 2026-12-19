@@ -1,7 +1,8 @@
 import { emit, hostCall } from '@jieapi/plugin-sdk';
 import type { Track } from './netease';
 import * as ne from './netease';
-import * as island from './island';
+import * as overlay from './overlay';
+import * as lib from './library';
 
 export interface DownloadRecord {
   id: number;
@@ -11,8 +12,8 @@ export interface DownloadRecord {
 async function readDownloadIndex(): Promise<DownloadRecord[]> {
   try {
     const file = await hostCall('host.fs.read', { path: 'data://downloads.json' });
-    const parsed = JSON.parse(file.content) as DownloadRecord[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(file.content);
+    return Array.isArray(parsed) ? (parsed as DownloadRecord[]) : [];
   } catch {
     return [];
   }
@@ -31,6 +32,8 @@ export interface PlayerState {
   mode: PlayMode;
   volume: number;
   muted: boolean;
+  /** 倍速，1 为原速。 */
+  rate: number;
   url: string;
   error: string;
   /** 音频由哪个页面承载。同一时刻只有一个引擎在播，避免两处同时出声。 */
@@ -42,7 +45,7 @@ export interface PlayerState {
 }
 
 const STATE_PATH = 'data://player.json';
-const OVERLAY_SURFACE = 'player';
+const OVERLAY_SURFACE = overlay.OVERLAY_SURFACE;
 
 function defaultState(): PlayerState {
   return {
@@ -55,6 +58,7 @@ function defaultState(): PlayerState {
     mode: 'repeat-all',
     volume: 0.8,
     muted: false,
+    rate: 1,
     url: '',
     error: '',
     engine: 'panel',
@@ -73,6 +77,7 @@ let consecutiveErrors = 0;
 /** 进度落盘的节流时间戳。 */
 let lastPersistAt = 0;
 const PERSIST_INTERVAL_MS = 5000;
+
 /**
  * 最近一次音频指令。
  *
@@ -83,6 +88,11 @@ const PERSIST_INTERVAL_MS = 5000;
 let lastAudioCommand: Record<string, unknown> | null = null;
 /** 指令序号，页面用它判断是否已经应用过。 */
 let audioCommandSeq = 0;
+
+/** 收听时长累计器：只统计引擎真实推进的进度，避免拖动进度条刷时长。 */
+let listeningAccumulator = 0;
+let lastTickPosition = -1;
+let lastTickAt = 0;
 
 export function getState(): PlayerState {
   return state;
@@ -105,6 +115,7 @@ async function persist(): Promise<void> {
     mode: state.mode,
     volume: state.volume,
     muted: state.muted,
+    rate: state.rate,
     showLyric: state.showLyric,
     // 记住播放位置，下次进页面可以接着放。
     position: Math.round(state.position),
@@ -126,8 +137,11 @@ export async function restore(): Promise<void> {
     state.mode = saved.mode ?? 'repeat-all';
     state.volume = typeof saved.volume === 'number' ? saved.volume : 0.8;
     state.muted = saved.muted === true;
+    state.rate = typeof saved.rate === 'number' && saved.rate > 0.25 ? Math.min(2, saved.rate) : 1;
     state.showLyric = saved.showLyric !== false;
     state.position = typeof saved.position === 'number' ? Math.max(0, saved.position) : 0;
+    // 队列被裁剪后索引可能越界，做一次修正。
+    if (state.index >= state.queue.length) state.index = state.queue.length - 1;
   } catch {
     // 首次运行没有存档，保持默认状态。
   }
@@ -145,34 +159,15 @@ function emitState(): void {
  */
 async function sendToEngine(payload: Record<string, unknown>): Promise<void> {
   audioCommandSeq += 1;
-  const toOverlay = state.engine === 'overlay' && state.overlayVisible;
-  const target = toOverlay ? 'overlay' : 'panel';
-  // 存档里就要带上 target 与 seq，页面主动补拉时才能判断是否该自己处理。
-  lastAudioCommand = { ...payload, target, seq: audioCommandSeq };
-  if (toOverlay) {
-    await hostCall('host.overlay.postMessage', {
-      surface: OVERLAY_SURFACE,
-      payload: lastAudioCommand
-    } as never).catch(() => undefined);
-    return;
-  }
+  // 音频始终由主面板页面承载：浮层窗口只做「显示 + 遥控」，
+  // 这样切到后台、锁定、收起浮层都不会打断声音，也不会出现两个引擎同时出声。
+  state.engine = 'panel';
+  lastAudioCommand = { ...payload, target: 'panel', seq: audioCommandSeq };
   emit('audio.command', lastAudioCommand as never);
 }
 
-async function pushState(): Promise<void> {
-  emitState();
-  await pushToOverlay();
-}
-
-/**
- * 推状态给系统浮层。
- *
- * 浮层是否开着以 island 设置为准：旧版靠 overlayVisible 字段，
- * 新版灵动岛直接读 island.json 的 effective，否则浮层永远收不到状态，
- * 表现就是浮层里的歌名、进度一直对不上。
- */
 async function pushToOverlay(): Promise<void> {
-  const settings = await island.readSettings().catch(() => null);
+  const settings = await overlay.readSettings().catch(() => null);
   if (!settings || !settings.enabled || settings.effective !== 'overlay') return;
   await hostCall('host.overlay.postMessage', {
     surface: OVERLAY_SURFACE,
@@ -180,7 +175,21 @@ async function pushToOverlay(): Promise<void> {
   } as never).catch(() => undefined);
 }
 
+async function pushState(): Promise<void> {
+  emitState();
+  await pushToOverlay();
+}
+
+/** 把累计的收听秒数落盘；切歌、暂停、销毁前都会冲刷一次。 */
+async function flushListening(): Promise<void> {
+  if (listeningAccumulator <= 0) return;
+  const delta = Math.min(listeningAccumulator, 30);
+  listeningAccumulator = 0;
+  await lib.addListening(delta, currentTrack()).catch(() => undefined);
+}
+
 async function loadCurrent(autoplay: boolean): Promise<void> {
+  await flushListening();
   const track = currentTrack();
   if (!track) {
     state.playing = false;
@@ -192,7 +201,9 @@ async function loadCurrent(autoplay: boolean): Promise<void> {
   state.error = '';
   state.position = 0;
   state.duration = track.duration;
+  lastTickPosition = -1;
   await pushState();
+  void lib.recordPlay(track).catch(() => undefined);
 
   try {
     const resolved = await resolveSource(track);
@@ -206,7 +217,8 @@ async function loadCurrent(autoplay: boolean): Promise<void> {
       track,
       autoplay,
       volume: state.volume,
-      muted: state.muted
+      muted: state.muted,
+      rate: state.rate
     });
     consecutiveErrors = 0;
   } catch (error) {
@@ -225,7 +237,7 @@ async function loadCurrent(autoplay: boolean): Promise<void> {
  * 优先用已下载的本地文件，没有再解析在线直链。
  *
  * 下载目录里的 MP3 有几 MB，宿主 fs.readBinary 只给 512 KiB，
- * 所以交给本地媒体服务器按 Range 提供，audio 可以直接拖动播放。
+ * 所以页面分片读成 Blob 播放，避免整首读进进程内存。
  */
 async function resolveSource(
   track: Track
@@ -234,18 +246,19 @@ async function resolveSource(
     const items = await readDownloadIndex().catch(() => []);
     const hit = items.find((item) => item.id === track.id && item.path);
     if (hit?.path) {
-      // 不用本地 HTTP：插件页 CSP 的 media-src 不放行 http，
-      // 所以把文件路径交给页面，由它分片读出来拼成 blob: 播放。
       return { url: '', local: true, path: hit.path };
     }
   }
   const cookie = await ne.loadCookie();
-  const resolved = await ne.resolvePlayUrl(track.id, cookie);
+  const settings = await lib.readLibrary().catch(() => null);
+  const quality = (settings?.prefs.quality ?? 'exhigh') as 'standard' | 'higher' | 'exhigh';
+  const resolved = await ne.resolvePlayUrl(track.id, cookie, quality);
   return { url: resolved.url, local: false };
 }
 
-function nextIndex(): number {
+function nextIndex(auto = false): number {
   if (state.queue.length === 0) return -1;
+  if (state.mode === 'order' && auto && state.index >= state.queue.length - 1) return -1;
   if (state.mode === 'shuffle') {
     if (state.queue.length === 1) return 0;
     let candidate = state.index;
@@ -277,8 +290,15 @@ async function step(delta: number, auto = false): Promise<void> {
     await pushState();
     return;
   }
-  const target = delta > 0 ? nextIndex() : prevIndex();
-  if (target < 0) return;
+  const target = delta > 0 ? nextIndex(auto) : prevIndex();
+  if (target < 0) {
+    // 顺序播放到队尾：停下并停在最后一首，符合「顺序播放」直觉。
+    state.playing = false;
+    state.position = state.duration || state.position;
+    await pushState();
+    await persist();
+    return;
+  }
   if (state.mode === 'shuffle' && delta > 0) shuffleHistory.push(state.index);
   state.index = target;
   await loadCurrent(true);
@@ -297,19 +317,35 @@ export interface AudioStatus {
 /** 引擎回报的真实播放状态。非当前引擎的回报直接丢弃。 */
 export async function applyAudioStatus(payload: AudioStatus, from: Engine): Promise<void> {
   if (from !== state.engine) return;
+  const now = Date.now();
   if (typeof payload.position === 'number' && Number.isFinite(payload.position)) {
-    state.position = Math.max(0, payload.position);
+    const position = Math.max(0, payload.position);
+    // 仅当进度自然推进（间隔合理）时累计收听秒数，拖进度条不算。
+    if (payload.playing !== false && payload.ended !== true && lastTickPosition >= 0) {
+      const delta = position - lastTickPosition;
+      const wall = (now - lastTickAt) / 1000;
+      if (delta > 0 && delta <= 4 && wall <= 3 && Math.abs(delta - wall) < 2.2) {
+        listeningAccumulator += delta;
+        if (listeningAccumulator >= 5) void flushListening();
+      }
+    }
+    lastTickPosition = position;
+    lastTickAt = now;
+    state.position = position;
     // 进度每 5 秒落一次盘，避免每次 timeupdate 都写文件；
     // 进程被杀时最多丢 5 秒进度。
-    if (Date.now() - lastPersistAt > PERSIST_INTERVAL_MS) {
-      lastPersistAt = Date.now();
+    if (now - lastPersistAt > PERSIST_INTERVAL_MS) {
+      lastPersistAt = now;
       void persist();
     }
   }
   if (typeof payload.duration === 'number' && payload.duration > 0) {
     state.duration = payload.duration;
   }
-  if (typeof payload.playing === 'boolean') state.playing = payload.playing;
+  if (typeof payload.playing === 'boolean') {
+    state.playing = payload.playing;
+    if (!payload.playing) void flushListening();
+  }
   if (payload.error) {
     state.error = payload.error;
     state.playing = false;
@@ -332,6 +368,7 @@ export interface CommandArgs {
   position?: number;
   mode?: PlayMode;
   volume?: number;
+  rate?: number;
   muted?: boolean;
   playing?: boolean;
   playlistId?: string;
@@ -369,7 +406,17 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
       await persist();
       return { ok: true };
     }
+    case 'playAt': {
+      const index = args.index ?? -1;
+      if (index < 0 || index >= state.queue.length) return { ok: false, message: '索引无效' };
+      state.index = index;
+      consecutiveErrors = 0;
+      await loadCurrent(true);
+      await persist();
+      return { ok: true };
+    }
     case 'toggle': {
+      if (!state.url && !state.queue.length) return { ok: false, message: '队列为空' };
       if (!state.url) {
         await loadCurrent(true);
         return { ok: true };
@@ -404,10 +451,12 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
         await sendToEngine({
           type: 'audio.load',
           url: resolved.url,
+          localPath: resolved.path,
           track,
           autoplay: false,
           volume: state.volume,
-          muted: state.muted
+          muted: state.muted,
+          rate: state.rate
         });
         if (resumeAt > 0) {
           await sendToEngine({ type: 'audio.seek', position: resumeAt });
@@ -433,6 +482,7 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
     case 'seek': {
       const position = Math.max(0, args.position ?? 0);
       state.position = position;
+      lastTickPosition = -1;
       await sendToEngine({ type: 'audio.seek', position });
       await pushState();
       return { ok: true };
@@ -447,6 +497,13 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
     case 'volume': {
       state.volume = Math.min(Math.max(args.volume ?? 0.8, 0), 1);
       await sendToEngine({ type: 'audio.volume', volume: state.volume, muted: state.muted });
+      await pushState();
+      await persist();
+      return { ok: true };
+    }
+    case 'rate': {
+      state.rate = Math.min(2, Math.max(0.5, args.rate ?? 1));
+      await sendToEngine({ type: 'audio.rate', rate: state.rate });
       await pushState();
       await persist();
       return { ok: true };
@@ -511,16 +568,18 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
       return { ok: true };
     }
     case 'overlay.open': {
-      const result = await island.ensureOverlay(true);
+      const result = await overlay.ensureOverlay(true);
       if (result.mode === 'overlay') {
         state.overlayVisible = true;
+        state.engine = 'panel';
         await pushState();
       }
       return { ok: result.mode === 'overlay', message: result.error || undefined };
     }
     case 'overlay.close': {
-      await island.closeOverlay();
+      await overlay.closeOverlay();
       state.overlayVisible = false;
+      state.engine = 'panel';
       await pushState();
       return { ok: true };
     }
@@ -529,19 +588,14 @@ export async function runCommand(args: CommandArgs): Promise<{ ok: boolean; mess
   }
 }
 
-/** 主面板接管音频时调用，确保悬浮窗不会同时出声。 */
+/**
+ * 引擎切换：2.0 起音频固定由主面板承载，浮层只转发控制指令。
+ * 字段与函数保留是为了兼容 1.x 存档与旧调用点，实际不再切换。
+ */
 export async function setEngine(engine: Engine): Promise<void> {
-  if (state.engine === engine) return;
-  const previous = state.engine;
-  state.engine = engine;
-  // 换引擎时让旧引擎停掉，避免残留一路静音音频继续占着解码器。
-  if (previous === 'overlay' && state.overlayVisible) {
-    await hostCall('host.overlay.postMessage', {
-      surface: OVERLAY_SURFACE,
-      payload: { type: 'audio.stop', target: 'overlay' }
-    } as never).catch(() => undefined);
-  } else {
-    emit('audio.command', { type: 'audio.stop', target: 'panel' } as never);
-  }
+  const next: Engine = 'panel';
+  if (state.engine === next && engine !== 'overlay') return;
+  state.engine = next;
+  if (engine === 'overlay') state.overlayVisible = true;
   await pushState();
 }

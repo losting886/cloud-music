@@ -1,17 +1,22 @@
 <template>
-  <canvas ref="canvas" class="spectrum" :style="{ height: height + 'px' }"></canvas>
+  <div class="spectrum-wrap" :style="{ height: height + 'px' }">
+    <canvas ref="canvas" class="spectrum" :style="{ height: height + 'px' }"></canvas>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 
 /**
- * 音频频谱。
+ * 音频频谱（Aurora Spectrum）。
  *
  * 依赖 Web Audio 的 AnalyserNode 做真实 FFT：网易云音频 CDN 返回
  * access-control-allow-origin: *，且 audio 元素设置了 crossOrigin=anonymous，
  * 所以音频数据可以进入分析图。若分析图创建失败（例如 CORS 被拒），
- * 退化为静态波形占位，不抛错、不阻塞播放。
+ * 退化为柔和的呼吸波形，不抛错、不阻塞播放。
+ *
+ * 视觉：胶囊柱 + 镜像倒影 + 峰值帽，颜色全部跟随 `--p-primary / --p-accent`，
+ * 换歌时与整页配色一起平滑过渡。帧率控制在 60fps 内，页面不可见时自动停画。
  */
 const props = withDefaults(
   defineProps<{
@@ -19,16 +24,43 @@ const props = withDefaults(
     analyser: () => AnalyserNode | null;
     height?: number;
     bars?: number;
-    /** 圆角胶囊风格（悬浮窗）或方柱风格（主面板）。 */
+    /** 圆角胶囊风格（悬浮窗）或细柱风格（主面板）。 */
     rounded?: boolean;
     playing?: boolean;
+    /** 是否绘制倒影。 */
+    mirror?: boolean;
+    /** 峰值帽缓缓回落的阻尼（0~1，越大回落越慢）。 */
+    decay?: number;
+    /** 柱间距（px）。 */
+    gap?: number;
+    /** 强调色（缺省读取 CSS 变量 --p-primary）。 */
+    color?: string;
+    /** 次强调色（缺省读取 CSS 变量 --p-accent）。 */
+    colorAlt?: string;
   }>(),
-  { height: 56, bars: 48, rounded: false, playing: false }
+  {
+    height: 56,
+    bars: 48,
+    rounded: false,
+    playing: false,
+    mirror: false,
+    decay: 0.94,
+    gap: 2,
+    color: '',
+    colorAlt: ''
+  }
 );
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 let frame = 0;
 let data: Uint8Array | null = null;
+/** 每根柱子的缓动量与峰值帽。 */
+let smooth: number[] = [];
+let peaks: number[] = [];
+let lastFrame = 0;
+/** 静态模式（分析图不可用）时的时间相位。 */
+let phase = 0;
+let visible = true;
 
 function resize(): void {
   const element = canvas.value;
@@ -39,9 +71,24 @@ function resize(): void {
   element.height = Math.max(1, Math.floor(props.height * dpr));
   const ctx = element.getContext('2d');
   if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (smooth.length !== props.bars) {
+    smooth = new Array(props.bars).fill(0);
+    peaks = new Array(props.bars).fill(0);
+  }
 }
 
-function draw(): void {
+function cssVar(style: CSSStyleDeclaration, name: string, fallback: string): string {
+  const value = style.getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function draw(now: number): void {
+  frame = requestAnimationFrame(draw);
+  if (!visible) return;
+  // 约 60fps 节流：高刷屏上不必每帧画。
+  if (now - lastFrame < 15) return;
+  lastFrame = now;
+
   const element = canvas.value;
   if (!element) return;
   const ctx = element.getContext('2d');
@@ -52,59 +99,106 @@ function draw(): void {
 
   const analyser = props.analyser();
   const style = getComputedStyle(element);
-  const accent = style.getPropertyValue('--aicode-primary').trim() || '#4d6bfe';
-  const idle = style.getPropertyValue('--aicode-on-surface').trim() || '#888';
+  const primary = props.color || cssVar(style, '--p-primary', '#5b6cf9');
+  const alt = props.colorAlt || cssVar(style, '--p-accent', '#ff8a5b');
+  const idleColor = cssVar(style, '--p-glow', primary);
+  const usableHeight = props.mirror ? height * 0.66 : height;
 
-  const count = props.bars;
-  const gap = 2;
-  const barWidth = Math.max(1.5, (width - gap * (count - 1)) / count);
+  const count = Math.max(4, props.bars);
+  const gap = props.gap;
+  const barWidth = Math.max(1.6, (width - gap * (count - 1)) / count);
 
+  // 分析图存在但还没有能量（AudioContext 被挂起 / 音频仍在缓冲）时也走呼吸波形，
+  // 否则频谱只会是一条贴着底部的死线。
+  let useFft = false;
   if (analyser && props.playing) {
     if (!data || data.length !== analyser.frequencyBinCount) {
       data = new Uint8Array(analyser.frequencyBinCount);
     }
     analyser.getByteFrequencyData(data as Uint8Array<ArrayBuffer>);
+    let energy = 0;
+    for (let k = 0; k < data.length; k += 1) energy += data[k];
+    useFft = energy / Math.max(1, data.length) > 1.2;
   }
 
+  const gradient = ctx.createLinearGradient(0, usableHeight, 0, 0);
+  gradient.addColorStop(0, primary);
+  gradient.addColorStop(1, alt);
+  ctx.fillStyle = gradient;
+
+  phase += 0.045;
+
   for (let i = 0; i < count; i += 1) {
-    let value = 0;
-    if (data && props.playing) {
+    let target = 0;
+    if (data && props.playing && useFft) {
       // 对数分箱：低频段取更多桶，视觉上更接近听感。
       const from = Math.floor(Math.pow(i / count, 1.7) * data.length);
       const to = Math.max(from + 1, Math.floor(Math.pow((i + 1) / count, 1.7) * data.length));
       let sum = 0;
       for (let k = from; k < to && k < data.length; k += 1) sum += data[k];
-      value = sum / Math.max(1, to - from) / 255;
-    }
-    const eased = Math.pow(value, 1.4);
-    const barHeight = Math.max(2, eased * height);
-    const x = i * (barWidth + gap);
-    const y = height - barHeight;
-    ctx.fillStyle = value > 0.02 ? accent : idle;
-    ctx.globalAlpha = value > 0.02 ? 0.95 : 0.16;
-    if (props.rounded) {
-      const radius = barWidth / 2;
-      ctx.beginPath();
-      ctx.moveTo(x + radius, y);
-      ctx.lineTo(x + barWidth - radius, y);
-      ctx.arc(x + barWidth - radius, y + radius, radius, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(x + radius, y + barWidth);
-      ctx.arc(x + radius, y + radius, radius, Math.PI / 2, -Math.PI / 2);
-      ctx.closePath();
-      ctx.fill();
+      target = Math.pow(sum / Math.max(1, to - from) / 255, 1.35);
     } else {
-      ctx.fillRect(x, y, barWidth, barHeight);
+      // 静默 / 未获得分析图：轻微呼吸，让界面保持「活着」。
+      const wave = Math.sin(phase * 1.15 + i * 0.52) * 0.5 + 0.5;
+      const wave2 = Math.sin(phase * 0.62 + i * 0.19 + 1.3) * 0.5 + 0.5;
+      const centerLift = Math.sin((i / Math.max(1, count - 1)) * Math.PI);
+      // 没有真实 FFT 时也给出「正在呼吸」的起伏：中间高、两侧低，避免变成一条死线。
+      target = props.playing
+        ? 0.12 + centerLift * (0.16 + wave * 0.36) + wave2 * 0.1
+        : 0.05 + centerLift * 0.07 + wave * wave2 * 0.04;
+    }
+    const prev = smooth[i] ?? 0;
+    // 上升快、回落慢，观感更 Q 弹。
+    smooth[i] = target > prev ? prev + (target - prev) * 0.55 : prev + (target - prev) * 0.14;
+    peaks[i] = Math.max(smooth[i], (peaks[i] ?? 0) * props.decay);
+
+    const value = smooth[i];
+    const barHeight = Math.max(2, value * usableHeight);
+    const x = i * (barWidth + gap);
+    const y = usableHeight - barHeight;
+    const r = Math.min(props.rounded ? barWidth / 2 : 1.5, barWidth / 2, barHeight / 2);
+
+    ctx.globalAlpha = props.playing ? 0.95 : 0.55;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + barWidth, y, x + barWidth, y + barHeight, r);
+    ctx.arcTo(x + barWidth, y + barHeight, x, y + barHeight, r);
+    ctx.arcTo(x, y + barHeight, x, y, r);
+    ctx.arcTo(x, y, x + barWidth, y, r);
+    ctx.closePath();
+    ctx.fill();
+
+    // 峰值帽：一根 1.6px 的小亮线悬在柱顶。
+    const peakY = usableHeight - Math.max(2, (peaks[i] ?? 0) * usableHeight) - 2.4;
+    if ((peaks[i] ?? 0) > 0.08) {
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = idleColor;
+      ctx.beginPath();
+      ctx.roundRect(x, Math.max(0, peakY), barWidth, 1.6, 0.8);
+      ctx.fill();
+      ctx.fillStyle = gradient;
+    }
+
+    if (props.mirror) {
+      const mirrorHeight = barHeight * 0.42;
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath();
+      ctx.roundRect(x, usableHeight + 1.2, barWidth, mirrorHeight, r);
+      ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
-  frame = requestAnimationFrame(draw);
 }
 
 let observer: ResizeObserver | null = null;
+function onVisibility(): void {
+  visible = document.visibilityState !== 'hidden';
+}
 
 onMounted(() => {
   resize();
   frame = requestAnimationFrame(draw);
+  document.addEventListener('visibilitychange', onVisibility);
   if (typeof ResizeObserver !== 'undefined' && canvas.value) {
     observer = new ResizeObserver(() => resize());
     observer.observe(canvas.value);
@@ -115,13 +209,18 @@ onUnmounted(() => {
   cancelAnimationFrame(frame);
   observer?.disconnect();
   observer = null;
+  document.removeEventListener('visibilitychange', onVisibility);
 });
 </script>
 
 <style scoped>
+.spectrum-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
 .spectrum {
   display: block;
   width: 100%;
-  border-radius: 8px;
 }
 </style>

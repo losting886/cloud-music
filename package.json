@@ -1,8 +1,8 @@
 {
-  "name": "aicode-music",
+  "name": "aicode-music-aurora",
   "private": true,
-  "version": "1.1.0",
-  "description": "AiCode plugin starter",
+  "version": "2.0.0",
+  "description": "Cloud Music Aurora 2.0 — AiCode 本地听音乐插件（QQ 音乐风 UI / 逐字歌词 / 系统悬浮歌词窗 / 封面主色联动）",
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",

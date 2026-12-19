@@ -27,6 +27,13 @@ export interface Playlist {
   cover: string;
   trackCount: number;
   creator: string;
+  /** 以下字段按接口可用性补充，旧数据缺省不影响读取。 */
+  updateFrequency?: string;
+  description?: string;
+  playCount?: number;
+  publishTime?: number;
+  tags?: string;
+  artist?: string;
 }
 
 export interface Artist {
@@ -34,11 +41,18 @@ export interface Artist {
   name: string;
   cover: string;
   albumSize: number;
+  musicSize?: number;
+  alias?: string;
+  briefDesc?: string;
 }
 
 export interface LyricResult {
   lyric: string;
   translation: string;
+  /** 逐字歌词（YRC），没有时为空串。 */
+  yrc: string;
+  /** 罗马音，没有时为空串。 */
+  romalrc: string;
 }
 
 export interface Comment {
@@ -48,6 +62,10 @@ export interface Comment {
   content: string;
   liked: number;
   time: number;
+  /** 是否热评。 */
+  hot?: boolean;
+  /** 被回复次数。 */
+  replied?: number;
 }
 
 interface RawSong {
@@ -65,7 +83,13 @@ interface RawSong {
 function normalizeCover(url: string | undefined): string {
   if (!url) return '';
   // 网易云 CDN 同时支持 https，统一升级避免被 CSP 拦掉。
-  return url.replace(/^http:\/\//, 'https://') + (url.includes('?') ? '&' : '?') + 'param=300y300';
+  return url.replace(/^http:\/\//, 'https://');
+}
+
+function sizedCover(url: string | undefined, size: number): string {
+  const fixed = normalizeCover(url);
+  if (!fixed) return '';
+  return fixed + (fixed.includes('?') ? '&' : '?') + `param=${size}y${size}`;
 }
 
 /**
@@ -122,27 +146,76 @@ async function enrichCovers(tracks: Track[]): Promise<Track[]> {
 export async function searchPlaylists(keyword: string, limit = 20): Promise<Playlist[]> {
   const url = `${API}/search/get/web?s=${encodeURIComponent(keyword)}&type=1000&limit=${limit}`;
   const data = await requestJson<{
-    result?: { playlists?: Array<{ id: number; name: string; coverImgUrl?: string; trackCount?: number; creator?: { nickname?: string } }> };
+    result?: {
+      playlists?: Array<{
+        id: number;
+        name: string;
+        coverImgUrl?: string;
+        trackCount?: number;
+        playCount?: number;
+        creator?: { nickname?: string };
+      }>;
+    };
   }>(url);
   return (data.result?.playlists ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.coverImgUrl),
+    cover: sizedCover(item.coverImgUrl, 400),
     trackCount: item.trackCount ?? 0,
-    creator: item.creator?.nickname ?? ''
+    creator: item.creator?.nickname ?? '',
+    playCount: item.playCount ?? 0
+  }));
+}
+
+export async function searchAlbums(keyword: string, limit = 20): Promise<Playlist[]> {
+  const url = `${API}/search/get/web?s=${encodeURIComponent(keyword)}&type=10&limit=${limit}&offset=0`;
+  const data = await requestJson<{
+    result?: {
+      albums?: Array<{
+        id: number;
+        name: string;
+        picUrl?: string;
+        blurPicUrl?: string;
+        size?: number;
+        publishTime?: number;
+        company?: string;
+        artist?: { name?: string };
+        artists?: Array<{ name?: string }>;
+      }>;
+    };
+  }>(url);
+  return (data.result?.albums ?? []).map((item) => ({
+    id: item.id,
+    name: item.name,
+    cover: sizedCover(item.picUrl ?? item.blurPicUrl, 400),
+    trackCount: item.size ?? 0,
+    creator: item.artist?.name ?? item.artists?.map((a) => a.name).filter(Boolean).join(' / ') ?? '',
+    publishTime: item.publishTime ?? 0
   }));
 }
 
 export async function searchArtists(keyword: string, limit = 20): Promise<Artist[]> {
   const url = `${API}/search/get/web?s=${encodeURIComponent(keyword)}&type=100&limit=${limit}`;
   const data = await requestJson<{
-    result?: { artists?: Array<{ id: number; name: string; picUrl?: string; albumSize?: number }> };
+    result?: {
+      artists?: Array<{
+        id: number;
+        name: string;
+        picUrl?: string;
+        img1v1Url?: string;
+        albumSize?: number;
+        musicSize?: number;
+        alias?: string[];
+      }>;
+    };
   }>(url);
   return (data.result?.artists ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.picUrl),
-    albumSize: item.albumSize ?? 0
+    cover: sizedCover(item.picUrl ?? item.img1v1Url, 300),
+    albumSize: item.albumSize ?? 0,
+    musicSize: item.musicSize ?? 0,
+    alias: (item.alias ?? []).join(' / ')
   }));
 }
 
@@ -182,6 +255,10 @@ export async function playlistDetail(id: number): Promise<{ playlist: Playlist; 
       name: string;
       coverImgUrl?: string;
       trackCount?: number;
+      playCount?: number;
+      description?: string;
+      updateFrequency?: string;
+      tags?: string[];
       creator?: { nickname?: string };
       tracks?: RawSong[];
     };
@@ -192,9 +269,13 @@ export async function playlistDetail(id: number): Promise<{ playlist: Playlist; 
     playlist: {
       id: playlist.id,
       name: playlist.name,
-      cover: normalizeCover(playlist.coverImgUrl),
+      cover: sizedCover(playlist.coverImgUrl, 600),
       trackCount: playlist.trackCount ?? playlist.tracks?.length ?? 0,
-      creator: playlist.creator?.nickname ?? ''
+      creator: playlist.creator?.nickname ?? '',
+      playCount: playlist.playCount ?? 0,
+      description: (playlist.description ?? '').slice(0, 300),
+      updateFrequency: playlist.updateFrequency ?? '',
+      tags: (playlist.tags ?? []).join(' / ')
     },
     tracks: (playlist.tracks ?? []).map(toTrack)
   };
@@ -203,7 +284,16 @@ export async function playlistDetail(id: number): Promise<{ playlist: Playlist; 
 export async function albumDetail(id: number): Promise<{ album: Playlist; tracks: Track[] }> {
   const url = `${API}/v1/album/${id}`;
   const data = await requestJson<{
-    album?: { id: number; name: string; picUrl?: string; size?: number; artist?: { name?: string } };
+    album?: {
+      id: number;
+      name: string;
+      picUrl?: string;
+      size?: number;
+      publishTime?: number;
+      company?: string;
+      description?: string;
+      artist?: { name?: string };
+    };
     songs?: RawSong[];
   }>(url);
   const album = data.album;
@@ -212,9 +302,12 @@ export async function albumDetail(id: number): Promise<{ album: Playlist; tracks
     album: {
       id: album.id,
       name: album.name,
-      cover: normalizeCover(album.picUrl),
+      cover: sizedCover(album.picUrl, 600),
       trackCount: album.size ?? data.songs?.length ?? 0,
-      creator: album.artist?.name ?? ''
+      creator: album.artist?.name ?? '',
+      publishTime: album.publishTime ?? 0,
+      description: (album.description ?? '').slice(0, 300),
+      tags: album.company ?? ''
     },
     tracks: (data.songs ?? []).map(toTrack)
   };
@@ -229,110 +322,227 @@ export async function artistTopSongs(id: number): Promise<Track[]> {
 export async function artistAlbums(id: number): Promise<Playlist[]> {
   const url = `${API}/artist/albums/${id}?limit=50&offset=0`;
   const data = await requestJson<{
-    hotAlbums?: Array<{ id: number; name: string; picUrl?: string; size?: number }>;
+    hotAlbums?: Array<{ id: number; name: string; picUrl?: string; size?: number; publishTime?: number }>;
   }>(url);
   return (data.hotAlbums ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.picUrl),
+    cover: sizedCover(item.picUrl, 400),
     trackCount: item.size ?? 0,
-    creator: ''
+    creator: '',
+    publishTime: item.publishTime ?? 0
   }));
 }
 
-export async function lyric(id: number): Promise<LyricResult> {
-  const url = `${API}/song/lyric?id=${id}&lv=-1&kv=-1&tv=-1`;
+export async function artistDetail(id: number): Promise<Artist> {
+  const url = `${API}/v1/artist/${id}`;
   const data = await requestJson<{
-    lrc?: { lyric?: string };
-    tlyric?: { lyric?: string };
+    artist?: {
+      id: number;
+      name: string;
+      picUrl?: string;
+      img1v1Url?: string;
+      albumSize?: number;
+      musicSize?: number;
+      briefDesc?: string;
+      alias?: string[];
+    };
   }>(url);
+  const artist = data.artist;
+  if (!artist) throw new Error('歌手不存在');
   return {
-    lyric: data.lrc?.lyric ?? '',
-    translation: data.tlyric?.lyric ?? ''
+    id: artist.id,
+    name: artist.name,
+    cover: sizedCover(artist.picUrl ?? artist.img1v1Url, 500),
+    albumSize: artist.albumSize ?? 0,
+    musicSize: artist.musicSize ?? 0,
+    alias: (artist.alias ?? []).join(' / '),
+    briefDesc: (artist.briefDesc ?? '').slice(0, 400)
   };
 }
 
-/** 歌曲评论；热评在前。 */
+export async function lyric(id: number): Promise<LyricResult> {
+  const url = `${API}/song/lyric?id=${id}&lv=-1&kv=-1&tv=-1&yv=-1&rv=-1&ytv=-1&yrv=-1`;
+  const data = await requestJson<{
+    lrc?: { lyric?: string };
+    tlyric?: { lyric?: string };
+    yrc?: { lyric?: string };
+    romalrc?: { lyric?: string };
+  }>(url);
+  return {
+    lyric: data.lrc?.lyric ?? '',
+    translation: data.tlyric?.lyric ?? '',
+    yrc: data.yrc?.lyric ?? '',
+    romalrc: data.romalrc?.lyric ?? ''
+  };
+}
+
+interface RawComment {
+  commentId: number;
+  content?: string;
+  likedCount?: number;
+  time?: number;
+  beRepliedCount?: number;
+  user?: { nickname?: string; avatarUrl?: string };
+}
+
+/** 歌曲评论；热评在前，附带热评标记与回复数。 */
 export async function comments(songId: number, offset = 0, limit = 20): Promise<Comment[]> {
   const url = `${API}/v1/resource/comments/R_SO_4_${songId}?limit=${limit}&offset=${offset}`;
   const data = await requestJson<{
-    hotComments?: Array<{
-      commentId: number;
-      content?: string;
-      likedCount?: number;
-      time?: number;
-      user?: { nickname?: string; avatarUrl?: string };
-    }>;
-    comments?: Array<{
-      commentId: number;
-      content?: string;
-      likedCount?: number;
-      time?: number;
-      user?: { nickname?: string; avatarUrl?: string };
-    }>;
+    total?: number;
+    hotComments?: RawComment[];
+    comments?: RawComment[];
   }>(url);
-  const raw = [...(data.hotComments ?? []), ...(data.comments ?? [])];
   const seen = new Set<number>();
   const result: Comment[] = [];
-  for (const item of raw) {
-    if (seen.has(item.commentId)) continue;
+  const push = (item: RawComment, hot: boolean): void => {
+    if (seen.has(item.commentId)) return;
     seen.add(item.commentId);
     result.push({
       id: item.commentId,
       user: item.user?.nickname ?? '匿名用户',
-      avatar: normalizeCover(item.user?.avatarUrl),
+      avatar: sizedCover(item.user?.avatarUrl, 100),
       content: item.content ?? '',
       liked: item.likedCount ?? 0,
-      time: item.time ?? 0
+      time: Math.floor((item.time ?? 0) / 1000),
+      hot,
+      replied: item.beRepliedCount ?? 0
     });
-  }
+  };
+  for (const item of data.hotComments ?? []) push(item, true);
+  for (const item of data.comments ?? []) push(item, false);
   return result.slice(0, limit);
 }
 
 /** 榜单列表；免登录可用。 */
-export async function topLists(): Promise<Array<{ id: number; name: string }>> {
-  const data = await requestJson<{ list?: Array<{ id: number; name: string }> }>(`${API}/toplist`);
-  return (data.list ?? []).map((item) => ({ id: item.id, name: item.name }));
+export async function topLists(): Promise<Playlist[]> {
+  const data = await requestJson<{
+    list?: Array<{
+      id: number | string;
+      name: string;
+      coverImgUrl?: string;
+      updateFrequency?: string;
+      trackCount?: number | string;
+      description?: string;
+    }>;
+  }>(`${API}/toplist`);
+  return (data.list ?? []).map((item) => ({
+    id: Number(item.id),
+    name: item.name,
+    cover: sizedCover(item.coverImgUrl, 400),
+    trackCount: Number(item.trackCount ?? 0) || 100,
+    creator: '官方榜单',
+    updateFrequency: item.updateFrequency ?? '',
+    description: (item.description ?? '').slice(0, 160)
+  }));
 }
 
+/** 热搜词；接口不可用时回退到一组常驻热词，避免首页出现空块。 */
 export async function hotSearch(): Promise<string[]> {
-  const url = `${API}/search/hot/detail`;
-  const data = await requestJson<{ data?: Array<{ searchWord?: string }> }>(url);
-  return (data.data ?? []).map((item) => item.searchWord ?? '').filter(Boolean);
+  try {
+    const data = await requestJson<{ data?: Array<{ searchWord?: string }> }>(`${API}/search/hot/detail`);
+    const words = (data.data ?? []).map((item) => item.searchWord ?? '').filter(Boolean);
+    if (words.length) return words.slice(0, 20);
+  } catch {
+    // 接口已被官方下线时继续走回退词库。
+  }
+  return [
+    'Wilder',
+    '陈奕迅',
+    '周杰伦',
+    '林俊杰',
+    '薛之谦',
+    '邓紫棋',
+    '毛不易',
+    '华语流行',
+    '深夜治愈',
+    '通勤歌单'
+  ];
 }
 
 /** 推荐歌单；免登录可用，作为首页内容来源。 */
 export async function recommendPlaylists(limit = 12): Promise<Playlist[]> {
   const url = `${API}/personalized/playlist?limit=${limit}`;
   const data = await requestJson<{
-    result?: Array<{ id: number; name: string; picUrl?: string; trackCount?: number; copywriter?: string }>;
+    result?: Array<{
+      id: number;
+      name: string;
+      picUrl?: string;
+      trackCount?: number;
+      playCount?: number;
+      copywriter?: string;
+    }>;
   }>(url);
   return (data.result ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.picUrl),
+    cover: sizedCover(item.picUrl, 500),
     trackCount: item.trackCount ?? 0,
-    creator: item.copywriter ?? ''
+    creator: item.copywriter ?? '',
+    playCount: item.playCount ?? 0
   }));
+}
+
+/** 新碟上架；免登录可用。 */
+export async function newAlbums(limit = 12): Promise<Playlist[]> {
+  const data = await requestJson<{
+    albums?: Array<{
+      id: number;
+      name: string;
+      picUrl?: string;
+      blurPicUrl?: string;
+      size?: number;
+      publishTime?: number;
+      company?: string;
+      artists?: Array<{ name?: string }>;
+    }>;
+  }>(`${API}/discovery/newAlbum`);
+  return (data.albums ?? []).slice(0, limit).map((item) => ({
+    id: item.id,
+    name: item.name,
+    cover: sizedCover(item.picUrl ?? item.blurPicUrl, 500),
+    trackCount: item.size ?? 0,
+    creator: item.artists?.map((a) => a.name).filter(Boolean).join(' / ') ?? '',
+    publishTime: item.publishTime ?? 0,
+    tags: item.company ?? ''
+  }));
+}
+
+/**
+ * 分类歌单。
+ * 老的 `playlist/list` 接口容易触发风控，这里用搜索接口按分类词查歌单，
+ * 稳定且字段一致；分类清单在页面侧维护。
+ */
+export async function categoryPlaylists(category: string, limit = 12): Promise<Playlist[]> {
+  return searchPlaylists(category, limit);
 }
 
 export async function similarSongs(id: number): Promise<Track[]> {
   const data = await requestJson<{ songs?: RawSong[] }>(
     `${API}/discovery/simiSong?limit=30&songid=${id}`
   );
-  return (data.songs ?? []).map(toTrack);
+  return enrichCovers((data.songs ?? []).map(toTrack));
 }
 
 export async function similarPlaylists(id: number): Promise<Playlist[]> {
   const data = await requestJson<{
-    playlists?: Array<{ id: number; name: string; coverImgUrl?: string; trackCount?: number; creator?: { nickname?: string } }>;
+    playlists?: Array<{
+      id: number;
+      name: string;
+      coverImgUrl?: string;
+      trackCount?: number;
+      playCount?: number;
+      creator?: { nickname?: string };
+    }>;
   }>(`${API}/discovery/simiPlaylist?limit=6&songid=${id}`);
   return (data.playlists ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.coverImgUrl),
+    cover: sizedCover(item.coverImgUrl, 400),
     trackCount: item.trackCount ?? 0,
-    creator: item.creator?.nickname ?? ''
+    creator: item.creator?.nickname ?? '',
+    playCount: item.playCount ?? 0
   }));
 }
 
@@ -386,29 +596,75 @@ function upgradeToHttps(url: string): string {
   return url;
 }
 
-export async function accountInfo(cookie: string): Promise<{ ok: boolean; nickname: string; userId: number }> {
+export interface AccountInfo {
+  ok: boolean;
+  nickname: string;
+  userId: number;
+  avatarUrl: string;
+  signature: string;
+  vipType: number;
+  follows: number;
+  followeds: number;
+  listenSongs: number;
+  createTime: number;
+  level: number;
+}
+
+export async function accountInfo(cookie: string): Promise<AccountInfo> {
   const data = await requestJson<{
-    account?: { id?: number } | null;
-    profile?: { nickname?: string } | null;
+    code?: number;
+    account?: { id?: number; vipType?: number; createTime?: number } | null;
+    profile?: {
+      nickname?: string;
+      avatarUrl?: string;
+      signature?: string;
+      vipType?: number;
+      follows?: number;
+      followeds?: number;
+      listenSongs?: number;
+      createTime?: number;
+      level?: number;
+      userId?: number;
+    } | null;
   }>(`${API}/nuser/account/get`, { cookie });
+  const account = data.account ?? null;
+  const profile = data.profile ?? null;
+  // 部分风控返回 code 200 但 account 为空，按未登录处理。
+  const ok = Boolean(account?.id ?? profile?.userId);
   return {
-    ok: Boolean(data.account?.id),
-    nickname: data.profile?.nickname ?? '',
-    userId: data.account?.id ?? 0
+    ok,
+    nickname: profile?.nickname ?? '',
+    userId: account?.id ?? profile?.userId ?? 0,
+    avatarUrl: sizedCover(profile?.avatarUrl, 200),
+    signature: (profile?.signature ?? '').slice(0, 120),
+    vipType: account?.vipType ?? profile?.vipType ?? 0,
+    follows: profile?.follows ?? 0,
+    followeds: profile?.followeds ?? 0,
+    listenSongs: profile?.listenSongs ?? 0,
+    createTime: account?.createTime ?? profile?.createTime ?? 0,
+    level: profile?.level ?? 0
   };
 }
 
 export async function userPlaylists(cookie: string, userId: number): Promise<Playlist[]> {
   const url = `${API}/user/playlist?uid=${userId}&limit=100&offset=0`;
   const data = await requestJson<{
-    playlist?: Array<{ id: number; name: string; coverImgUrl?: string; trackCount?: number; creator?: { nickname?: string } }>;
+    playlist?: Array<{
+      id: number;
+      name: string;
+      coverImgUrl?: string;
+      trackCount?: number;
+      playCount?: number;
+      creator?: { nickname?: string };
+    }>;
   }>(url, { cookie });
   return (data.playlist ?? []).map((item) => ({
     id: item.id,
     name: item.name,
-    cover: normalizeCover(item.coverImgUrl),
+    cover: sizedCover(item.coverImgUrl, 400),
     trackCount: item.trackCount ?? 0,
-    creator: item.creator?.nickname ?? ''
+    creator: item.creator?.nickname ?? '',
+    playCount: item.playCount ?? 0
   }));
 }
 
@@ -417,7 +673,7 @@ export async function dailyRecommend(cookie: string): Promise<Track[]> {
     `${API}/discovery/recommend/songs`,
     { cookie }
   );
-  return (data.data?.dailySongs ?? []).map(toTrack);
+  return enrichCovers((data.data?.dailySongs ?? []).map(toTrack));
 }
 
 // ---------------------------------------------------------------------------
@@ -467,7 +723,15 @@ export async function qrCheck(key: string): Promise<QrLoginState> {
   const code = body.code ?? 0;
   const state: QrLoginState = {
     code,
-    message: body.message ?? (code === 803 ? '登录成功' : code === 802 ? '已扫码，请在手机上确认' : code === 800 ? '二维码已过期' : '等待扫码')
+    message:
+      body.message ??
+      (code === 803
+        ? '登录成功'
+        : code === 802
+          ? '已扫码，请在手机上确认'
+          : code === 800
+            ? '二维码已过期'
+            : '等待扫码')
   };
   if (code === 803) {
     const cookie = collectCookies(response.headers);

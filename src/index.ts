@@ -1,5 +1,6 @@
 import { definePlugin } from '@jieapi/plugin-sdk';
 import { handlers, tools } from './handlers/index';
+import { onBoot } from './runtime/hooks';
 
 /**
  * 宿主对所有插件都会注入 AICODE_IPC_SOCKET / AICODE_IPC_TOKEN 并建立 UDS 通道，
@@ -14,5 +15,9 @@ delete process.env.AICODE_IPC_SOCKET;
 delete process.env.AICODE_IPC_TOKEN;
 
 definePlugin({
-  handlers: { ...handlers, ...tools }
+  handlers: {
+    ...handlers,
+    ...tools,
+    'hooks.boot': async () => onBoot()
+  }
 });
