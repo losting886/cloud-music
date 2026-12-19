@@ -555,25 +555,33 @@ export function applyTheme(): void {
 // ---------------------------------------------------------------------------
 
 let lyricRequest = 0;
+let lyricKey = '';
 
-export async function loadLyric(trackId: number, force = false): Promise<void> {
+export async function loadLyric(trackId: number, source?: string, force = false): Promise<void> {
   if (!trackId) {
     lyricLines.value = [];
     lyricTrackId.value = 0;
+    lyricKey = '';
     return;
   }
-  if (!force && lyricTrackId.value === trackId && lyricLines.value.length) return;
+  const key = `${source === 'library' ? 'library' : 'netease'}:${trackId}`;
+  if (!force && lyricKey === key && lyricLines.value.length) return;
   const request = (lyricRequest += 1);
   lyricLoading.value = true;
   try {
-    const result = await invoke<{ lines: LyricLine[] }>('song.lyric', { id: trackId });
+    const result = await invoke<{ lines: LyricLine[] }>('song.lyric', {
+      id: trackId,
+      ...(source === 'library' ? { source: 'library' } : {})
+    });
     if (request !== lyricRequest) return;
     lyricLines.value = Array.isArray(result?.lines) ? result.lines : [];
     lyricTrackId.value = trackId;
+    lyricKey = key;
   } catch {
     if (request === lyricRequest) {
       lyricLines.value = [];
       lyricTrackId.value = trackId;
+      lyricKey = key;
     }
   } finally {
     if (request === lyricRequest) lyricLoading.value = false;
@@ -864,7 +872,7 @@ export async function initStore(): Promise<void> {
   watch(
     () => currentTrack.value,
     (track) => {
-      void loadLyric(track?.id ?? 0);
+      void loadLyric(track?.id ?? 0, track?.source);
       void syncPalette(track);
     },
     { immediate: true }

@@ -50,8 +50,8 @@ export const OVERLAY_SURFACE = 'player';
 
 /** 三种形态的窗口尺寸（dp），创建与 resize 都以这里为准。 */
 export const OVERLAY_SIZES: Record<OverlayMode, { width: number; height: number }> = {
-  mini: { width: 336, height: 84 },
-  standard: { width: 356, height: 148 },
+  mini: { width: 368, height: 84 },
+  standard: { width: 368, height: 152 },
   full: { width: 368, height: 500 }
 };
 

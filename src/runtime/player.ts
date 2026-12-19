@@ -3,6 +3,7 @@ import type { Track } from './netease';
 import * as ne from './netease';
 import * as overlay from './overlay';
 import * as lib from './library';
+import * as musiclib from './musiclib';
 
 export interface DownloadRecord {
   id: number;
@@ -248,6 +249,11 @@ async function resolveSource(
     if (hit?.path) {
       return { url: '', local: true, path: hit.path };
     }
+  }
+  // 自制音乐库曲目：直链来自自建服务（FLAC 无损，支持 Range），不经过网易云解析。
+  if (track.source === 'library') {
+    const url = await musiclib.vaultSongUrl(track.id);
+    return { url, local: false };
   }
   const cookie = await ne.loadCookie();
   const settings = await lib.readLibrary().catch(() => null);

@@ -15,7 +15,7 @@ interface AuroraBootWindow extends Window {
 }
 
 const bootWindow = window as AuroraBootWindow;
-bootWindow.__AURORA_VERSION__ = '2.0.2';
+bootWindow.__AURORA_VERSION__ = '2.0.3';
 
 function describeError(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);

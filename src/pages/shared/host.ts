@@ -16,6 +16,7 @@ export interface PageBridge {
     postMessage?: (payload: unknown) => Promise<unknown>;
     onMessage?: (handler: (message: unknown) => void) => () => void;
     setDragRegion?: (rect: { left: number; top: number; width: number; height: number }) => Promise<unknown>;
+    close?: () => Promise<unknown>;
     [key: string]: unknown;
   };
   ui?: {

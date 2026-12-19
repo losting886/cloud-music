@@ -19,6 +19,9 @@
       <button class="lock-btn" aria-label="解锁悬浮歌词窗" @click="toggleLock">
         <Icon name="unlock" :size="18" />
       </button>
+      <button class="lock-btn close-btn" aria-label="关闭悬浮歌词" @click="closeWindow">
+        <Icon name="close" :size="16" />
+      </button>
     </div>
 
     <template v-else>
@@ -31,7 +34,7 @@
           </div>
           <div class="mini-text">
             <Transition name="line" mode="out-in">
-              <span :key="lineKey" class="mini-lyric ellipsis" :class="{ empty: !activeLine }">{{ miniLine }}</span>
+              <span :key="lineKey" class="mini-lyric ellipsis" :class="{ 'is-empty': !activeLine }">{{ miniLine }}</span>
             </Transition>
             <span class="mini-sub ellipsis">{{ track ? `${track.name} — ${track.artist}` : '暂未播放' }}</span>
           </div>
@@ -43,6 +46,7 @@
           </button>
           <button class="mini-ctl" aria-label="下一首" @click="send({ action: 'next' })"><Icon name="next" :size="20" /></button>
           <button class="mini-ctl grow-btn" aria-label="展开" @click="requestMode('standard')"><Icon name="expand" :size="18" /></button>
+          <button class="mini-ctl close-btn" aria-label="关闭悬浮歌词" @click="closeWindow"><Icon name="close" :size="17" /></button>
         </div>
       </div>
 
@@ -65,6 +69,7 @@
           </div>
           <button class="round-btn sm" aria-label="锁定" @click="toggleLock"><Icon name="lock" :size="16" /></button>
           <button class="round-btn sm" aria-label="收起" @click="requestMode('mini')"><Icon name="minimize" :size="16" /></button>
+          <button class="round-btn sm close-btn" aria-label="关闭悬浮歌词" @click="closeWindow"><Icon name="close" :size="15" /></button>
         </header>
 
         <main class="std-lyric" @click="openLyricsPage">
@@ -128,6 +133,7 @@
           </div>
           <button class="round-btn" aria-label="锁定" @click="toggleLock"><Icon name="lock" :size="17" /></button>
           <button class="round-btn" aria-label="收起" @click="requestMode('standard')"><Icon name="minimize" :size="17" /></button>
+          <button class="round-btn close-btn" aria-label="关闭悬浮歌词" @click="closeWindow"><Icon name="close" :size="16" /></button>
         </header>
 
         <div class="full-progress">
@@ -453,6 +459,37 @@ function requestMode(next: 'mini' | 'standard' | 'full'): void {
   // 乐观更新本地形态，界面先一步变形，窗口尺寸随后由宿主调整。
   settings.value = { ...settings.value, mode: next };
   void nextTick(() => syncDragRegion());
+}
+
+let closing = false;
+/**
+ * 直接关闭悬浮歌词：
+ * 1) 先告诉进程把设置记为「应用内歌词条」，面板与设置页随即同步状态；
+ * 2) 再调用宿主浮层桥关闭当前窗口，即使消息通道异常也能立刻消失。
+ */
+function closeWindow(): void {
+  if (closing) return;
+  closing = true;
+  const overlay = hostBridge()?.overlay;
+  try {
+    if (overlay && typeof overlay.postMessage === 'function') {
+      void Promise.resolve(overlay.postMessage({ type: 'overlay.closed' })).catch(() => undefined);
+    }
+  } catch {
+    // 忽略：桥异常时仍尝试直接关闭窗口。
+  }
+  const closeNow = (): void => {
+    try {
+      const api = hostBridge()?.overlay;
+      if (api && typeof api.close === 'function') {
+        void Promise.resolve(api.close()).catch(() => undefined);
+      }
+    } catch {
+      // 忽略。
+    }
+  };
+  window.setTimeout(closeNow, 50);
+  window.setTimeout(closeNow, 420);
 }
 
 function toggleLock(): void {
@@ -830,8 +867,8 @@ onUnmounted(() => {
 .card.mini {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 12px;
+  gap: 4px;
+  padding: 0 8px 0 10px;
   border-radius: 26px;
 }
 .mini-drag {
@@ -839,13 +876,13 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   height: 100%;
   cursor: grab;
 }
 .mini-cover {
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   flex: none;
   border-radius: 50%;
   overflow: hidden;
@@ -868,10 +905,12 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  text-align: left;
 }
 .mini-lyric {
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 800;
+  text-align: left;
   letter-spacing: 0.01em;
   background: linear-gradient(100deg, #fff, color-mix(in srgb, var(--p-glow, #a5b0ff) 70%, #fff));
   -webkit-background-clip: text;
@@ -879,9 +918,10 @@ onUnmounted(() => {
   color: transparent;
   text-shadow: none;
 }
-.mini-lyric.empty {
+.mini-lyric.is-empty {
   background: none;
   color: rgba(255, 255, 255, 0.7);
+  text-align: left;
 }
 .mini-sub {
   font-size: 10px;
@@ -1019,6 +1059,36 @@ onUnmounted(() => {
 .round-btn:active {
   transform: scale(0.84);
   background: rgba(255, 255, 255, 0.2);
+}
+/* 关闭按钮：悬浮歌词在任意形态（含锁定胶囊）都能一键关闭 */
+.lock-btn.close-btn,
+.round-btn.close-btn {
+  color: #fff;
+  background: rgba(255, 74, 96, 0.34);
+  border: 1px solid rgba(255, 140, 152, 0.4);
+  box-shadow: 0 4px 12px rgba(120, 12, 32, 0.28);
+}
+.round-btn.close-btn:active,
+.lock-btn.close-btn:active {
+  background: rgba(255, 74, 96, 0.52);
+}
+.mini-ctl.close-btn {
+  color: #ffdbe0;
+  background: rgba(255, 74, 96, 0.26);
+}
+.mini-ctl.close-btn:active {
+  background: rgba(255, 74, 96, 0.44);
+}
+.mini-actions .mini-ctl {
+  width: 28px;
+  height: 28px;
+}
+.mini-actions .mini-play {
+  width: 36px;
+  height: 36px;
+}
+.mini-actions {
+  gap: 0;
 }
 .std-lyric {
   flex: 1;

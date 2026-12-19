@@ -19,6 +19,14 @@ export interface Track {
   fee: number;
   artistIds: number[];
   albumId: number;
+  /** 曲目来源：缺省为网易云；library 表示自制音乐库。 */
+  source?: 'netease' | 'library';
+  /** 自制音乐库音质标识（lossless / exhigh / standard）。 */
+  level?: string;
+  /** 码率（bps）与文件大小（字节），仅自制音乐库提供。 */
+  br?: number;
+  size?: number;
+  hasLyric?: boolean;
 }
 
 export interface Playlist {

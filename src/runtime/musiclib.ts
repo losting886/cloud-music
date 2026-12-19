@@ -1,0 +1,291 @@
+import { hostCall } from '@jieapi/plugin-sdk';
+import { httpRequest } from './net';
+import * as ne from './netease';
+
+/**
+ * 自制音乐库（Aurora Vault）。
+ *
+ * 对接用户自建的音乐库服务 `https://test.300077.xyz/music/`：
+ * - 曲库全部免费，以 FLAC 无损为主，支持 Range 流式播放；
+ * - 接口只提供曲目元数据，不提供封面，这里按同一网易云歌曲 id 批量补封面并落盘缓存；
+ * - 任何网络失败都抛出可读的中文原因，由页面给出重试，不拖垮其它界面。
+ */
+export const VAULT_BASE = 'https://test.300077.xyz/music';
+const UA =
+  'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+const COVERS_PATH = 'data://musiclib-covers.json';
+const STATS_TTL = 30000;
+const LIST_TTL = 60000;
+const URL_TTL = 10 * 60 * 1000;
+
+export interface VaultStats {
+  songs: number;
+  totalBytes: number;
+  totalGb: number;
+  withLyric: number;
+  fetchedAt: number;
+}
+
+export interface VaultList {
+  total: number;
+  items: ne.Track[];
+}
+
+interface RawItem {
+  id?: number;
+  name?: string;
+  artist?: string;
+  album?: string;
+  duration?: number;
+  fee?: number;
+  br?: number;
+  level?: string;
+  size?: number;
+  has_lyric?: number | boolean;
+}
+
+interface RawList {
+  total?: number;
+  items?: RawItem[];
+}
+
+let statsCache: { at: number; value: VaultStats } | null = null;
+const listCache = new Map<string, { at: number; value: VaultList }>();
+const urlCache = new Map<number, { at: number; url: string }>();
+
+function describeNetworkError(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/timeout|timed out|time out/i.test(text)) return '连接自制音乐库超时，请稍后重试';
+  return '无法连接自制音乐库，请检查网络后重试';
+}
+
+async function vaultGet<T>(path: string, timeout = 9000): Promise<T> {
+  let response;
+  try {
+    response = await httpRequest(`${VAULT_BASE}${path}`, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/json',
+        Referer: `${VAULT_BASE}/`
+      },
+      timeout
+    });
+  } catch (error) {
+    throw new Error(describeNetworkError(error));
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`自制音乐库返回异常（HTTP ${response.status}）`);
+  }
+  if (!response.body || !response.body.trim()) {
+    throw new Error('自制音乐库返回了空响应');
+  }
+  try {
+    return JSON.parse(response.body) as T;
+  } catch {
+    throw new Error('自制音乐库返回的数据格式异常');
+  }
+}
+
+function encodeUrl(raw: string): string {
+  try {
+    return encodeURI(decodeURI(raw));
+  } catch {
+    return encodeURI(raw);
+  }
+}
+
+function normalizeMediaUrl(raw: string | undefined): string {
+  const value = (raw ?? '').trim();
+  if (!value) return '';
+  let url = value;
+  if (url.startsWith('/')) {
+    // 接口返回 /media/xxx.flac（相对 /music 挂载点）；也兼容直接带 /music 前缀的路径。
+    url = url.startsWith('/music/') ? `${VAULT_BASE}${url.slice('/music'.length)}` : `${VAULT_BASE}${url}`;
+  }
+  url = url.replace(/^http:\/\//, 'https://');
+  if (!/^https:\/\//i.test(url)) return '';
+  return encodeUrl(url);
+}
+
+// ---------------------------------------------------------------------------
+// 封面补全：按网易云歌曲 id 批量查询并缓存到数据目录
+// ---------------------------------------------------------------------------
+let covers: Record<string, string> | null = null;
+let coverLoading: Promise<Record<string, string>> | null = null;
+
+async function loadCovers(): Promise<Record<string, string>> {
+  if (covers) return covers;
+  if (!coverLoading) {
+    coverLoading = (async () => {
+      const map: Record<string, string> = {};
+      try {
+        const file = await hostCall('host.fs.read', { path: COVERS_PATH });
+        const parsed = JSON.parse(file.content) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          for (const [key, value] of Object.entries(parsed)) {
+            if (/^\d+$/.test(key) && typeof value === 'string' && /^https:\/\//.test(value)) {
+              map[key] = value;
+            }
+          }
+        }
+      } catch {
+        // 首次使用还没有缓存文件。
+      }
+      covers = map;
+      return map;
+    })();
+  }
+  return coverLoading;
+}
+
+async function enrichCovers(tracks: ne.Track[]): Promise<ne.Track[]> {
+  if (!tracks.length) return tracks;
+  const map = await loadCovers();
+  const missing: number[] = [];
+  for (const track of tracks) {
+    const hit = map[String(track.id)];
+    if (hit) track.cover = hit;
+    else if (!track.cover) missing.push(track.id);
+  }
+  if (!missing.length) return tracks;
+
+  let changed = false;
+  // 每批 40 首，避免接口 URL 过长；单批失败不影响其它批次与列表本身。
+  for (let i = 0; i < missing.length; i += 40) {
+    const chunk = missing.slice(i, i + 40);
+    try {
+      const details = await ne.songDetail(chunk);
+      for (const detail of details) {
+        const cover = (detail.cover || '').replace(/^http:\/\//, 'https://');
+        if (cover && /^https:\/\//.test(cover)) {
+          map[String(detail.id)] = cover;
+          changed = true;
+        }
+      }
+    } catch {
+      // 网易云侧封面接口异常时保持空封面（页面有渐变色兜底），不影响曲库浏览与播放。
+    }
+  }
+
+  if (changed) {
+    const keys = Object.keys(map);
+    if (keys.length > 800) {
+      for (const key of keys.slice(0, keys.length - 800)) delete map[key];
+    }
+    await hostCall('host.fs.write', { path: COVERS_PATH, content: JSON.stringify(map) }).catch(
+      () => undefined
+    );
+  }
+  for (const track of tracks) {
+    if (!track.cover) track.cover = map[String(track.id)] ?? '';
+  }
+  return tracks;
+}
+
+// ---------------------------------------------------------------------------
+// 对外接口
+// ---------------------------------------------------------------------------
+function toTrack(raw: RawItem): ne.Track {
+  const level = typeof raw.level === 'string' && raw.level ? raw.level.slice(0, 20) : 'lossless';
+  return {
+    id: Math.max(0, Math.trunc(Number(raw.id) || 0)),
+    name: String(raw.name ?? '').slice(0, 200),
+    artist: String(raw.artist ?? '').slice(0, 200),
+    album: String(raw.album ?? '').slice(0, 200),
+    duration: Math.max(0, Math.round(Number(raw.duration) || 0)),
+    cover: '',
+    // 曲库曲目全部免费：fee 置 0，界面不会显示 VIP 标记，也不会被当成受限曲。
+    fee: 0,
+    artistIds: [],
+    albumId: 0,
+    source: 'library',
+    level,
+    br: Math.max(0, Math.round(Number(raw.br) || 0)),
+    size: Math.max(0, Math.round(Number(raw.size) || 0)),
+    hasLyric: raw.has_lyric === undefined ? true : Boolean(raw.has_lyric)
+  };
+}
+
+export async function vaultStats(): Promise<VaultStats> {
+  if (statsCache && Date.now() - statsCache.at < STATS_TTL) return statsCache.value;
+  const raw = await vaultGet<{
+    songs?: number;
+    total_bytes?: number;
+    total_gb?: number;
+    with_lyric?: number;
+  }>('/api/stats');
+  const value: VaultStats = {
+    songs: Math.max(0, Math.trunc(Number(raw.songs) || 0)),
+    totalBytes: Math.max(0, Math.trunc(Number(raw.total_bytes) || 0)),
+    totalGb: Math.max(0, Number(raw.total_gb) || 0),
+    withLyric: Math.max(0, Math.trunc(Number(raw.with_lyric) || 0)),
+    fetchedAt: Date.now()
+  };
+  statsCache = { at: Date.now(), value };
+  return value;
+}
+
+export async function vaultList(params: {
+  limit?: number;
+  offset?: number;
+  sort?: 'pop' | 'new';
+  keyword?: string;
+} = {}): Promise<VaultList> {
+  const keyword = (params.keyword ?? '').trim().slice(0, 60);
+  const sort = params.sort === 'new' ? 'new' : 'pop';
+  const limit = Math.min(Math.max(Math.trunc(Number(params.limit) || 100), 1), 200);
+  const offset = Math.max(0, Math.trunc(Number(params.offset) || 0));
+  const key = `${keyword ? 'q' : 'l'}|${keyword}|${sort}|${limit}|${offset}`;
+  const cached = listCache.get(key);
+  if (cached && Date.now() - cached.at < LIST_TTL) return cached.value;
+
+  const path = keyword
+    ? `/api/search?q=${encodeURIComponent(keyword)}&limit=${limit}`
+    : `/api/list?limit=${limit}&offset=${offset}&sort=${sort}`;
+  const raw = await vaultGet<RawList>(path);
+  const items = (Array.isArray(raw.items) ? raw.items : [])
+    .map(toTrack)
+    .filter((track) => track.id > 0 && track.name);
+  const total = Math.max(0, Math.trunc(Number(raw.total) || items.length));
+  await enrichCovers(items);
+  const value: VaultList = { total, items };
+  if (listCache.size >= 24) listCache.clear();
+  listCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+export async function vaultSongUrl(id: number): Promise<string> {
+  if (!id || !Number.isFinite(id)) throw new Error('缺少歌曲 id');
+  const cached = urlCache.get(id);
+  if (cached && Date.now() - cached.at < URL_TTL) return cached.url;
+  const raw = await vaultGet<{ url?: string }>(`/api/song/${id}`);
+  const url = normalizeMediaUrl(raw.url);
+  if (!url) throw new Error('自制音乐库没有返回可用的播放地址');
+  if (urlCache.size >= 300) urlCache.clear();
+  urlCache.set(id, { at: Date.now(), url });
+  return url;
+}
+
+export async function vaultLyric(id: number): Promise<ne.LyricResult> {
+  if (!id || !Number.isFinite(id)) throw new Error('缺少歌曲 id');
+  const raw = await vaultGet<{
+    lrc?: string;
+    tlyric?: string;
+    lyric?: string;
+    translation?: string;
+    yrc?: string;
+  }>(`/api/lyric/${id}`);
+  return {
+    lyric: String(raw.lrc ?? raw.lyric ?? ''),
+    translation: String(raw.tlyric ?? raw.translation ?? ''),
+    yrc: String(raw.yrc ?? ''),
+    romalrc: ''
+  };
+}
+
+/** 清空内存缓存（手动刷新曲库时调用）。 */
+export function clearVaultCache(): void {
+  statsCache = null;
+  listCache.clear();
+  urlCache.clear();
+}

@@ -5,6 +5,7 @@ import * as player from '../runtime/player';
 import * as dl from '../runtime/download';
 import * as overlay from '../runtime/overlay';
 import * as vip from '../runtime/vip';
+import * as musiclib from '../runtime/musiclib';
 import { parseLyrics } from '../shared/lyrics';
 
 /** 页面传参一律当不可信输入：数字用 toInt 兜底，字符串截断长度。 */
@@ -29,7 +30,12 @@ function toTrack(value: unknown): ne.Track {
     cover: toText(raw.cover, 500),
     fee: toInt(raw.fee),
     artistIds: Array.isArray(raw.artistIds) ? raw.artistIds.map((id) => toInt(id)).slice(0, 8) : [],
-    albumId: toInt(raw.albumId)
+    albumId: toInt(raw.albumId),
+    ...(raw.source === 'library' ? { source: 'library' as const } : {}),
+    ...(typeof raw.level === 'string' && raw.level ? { level: toText(raw.level, 20) } : {}),
+    ...(typeof raw.br === 'number' && raw.br > 0 ? { br: toInt(raw.br) } : {}),
+    ...(typeof raw.size === 'number' && raw.size > 0 ? { size: toInt(raw.size) } : {}),
+    ...(typeof raw.hasLyric === 'boolean' ? { hasLyric: raw.hasLyric } : {})
   };
 }
 
@@ -100,7 +106,12 @@ async function pushOverlaySnapshot(): Promise<void> {
   const track = player.currentTrack();
   if (track) {
     try {
-      const bundle = await ne.lyric(track.id);
+      let bundle: ne.LyricResult | null = null;
+      if (track.source === 'library') {
+        bundle = await musiclib.vaultLyric(track.id).catch(() => null);
+        if (bundle && !bundle.lyric && !bundle.translation) bundle = null;
+      }
+      if (!bundle) bundle = await ne.lyric(track.id);
       const lines = parseLyrics({
         lyric: bundle.lyric,
         translation: bundle.translation,
@@ -175,6 +186,34 @@ export const handlers: Record<string, PluginHandler> = {
   }),
 
   // -------------------------------------------------------------------------
+  // 自制音乐库（Aurora Vault）
+  // -------------------------------------------------------------------------
+  'musiclib.stats': async () => musiclib.vaultStats(),
+
+  'musiclib.list': async (args) => {
+    const keyword = toText(args.keyword, 60).trim();
+    const limit = Math.min(toInt(args.limit, 100) || 100, 200);
+    const offset = Math.max(0, toInt(args.offset, 0));
+    return musiclib.vaultList({
+      keyword,
+      limit,
+      offset,
+      sort: args.sort === 'new' ? 'new' : 'pop'
+    });
+  },
+
+  'musiclib.url': async (args) => {
+    const id = toInt(args.id);
+    if (!id) throw new Error('缺少歌曲 id');
+    return { url: await musiclib.vaultSongUrl(id) };
+  },
+
+  'musiclib.refresh': async () => {
+    musiclib.clearVaultCache();
+    return { ok: true };
+  },
+
+  // -------------------------------------------------------------------------
   // 曲目与内容
   // -------------------------------------------------------------------------
   'song.detail': async (args) => ({
@@ -184,13 +223,22 @@ export const handlers: Record<string, PluginHandler> = {
   'song.url': async (args) => {
     const id = toInt(args.id);
     if (!id) throw new Error('缺少歌曲 id');
+    if (args.source === 'library') {
+      return { url: await musiclib.vaultSongUrl(id), free: true };
+    }
     return ne.resolvePlayUrl(id, await currentCookie(), (args.level as 'standard' | 'higher' | 'exhigh') ?? 'exhigh');
   },
 
   'song.lyric': async (args) => {
     const id = toInt(args.id);
     if (!id) throw new Error('缺少歌曲 id');
-    const bundle = await ne.lyric(id);
+    let bundle: ne.LyricResult | null = null;
+    if (args.source === 'library') {
+      bundle = await musiclib.vaultLyric(id).catch(() => null);
+      // 音乐库没有歌词或接口异常时，回退到网易云同一 id 的歌词。
+      if (bundle && !bundle.lyric && !bundle.translation) bundle = null;
+    }
+    if (!bundle) bundle = await ne.lyric(id);
     return {
       ...bundle,
       lines: parseLyrics({
@@ -717,7 +765,10 @@ export const handlers: Record<string, PluginHandler> = {
     }
 
     if (payload.type === 'overlay.closed') {
+      // 用户在悬浮歌词里直接点了关闭：收起窗口并把状态同步回主面板与设置页。
       await overlay.closeOverlay();
+      player.getState().overlayVisible = false;
+      emit('player.state', player.getState() as never);
       return { ok: true };
     }
 

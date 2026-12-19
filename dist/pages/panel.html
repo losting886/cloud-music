@@ -10,7 +10,9 @@
        保证任何情况下都不出现纯白/纯底色页面。
        注意：页面不再引用 /__aicode/theme.css、ui.css、vue.global.prod.js 等宿主资源——
        Vue 已打进页面包，宿主桥 aicode.js 由脚本动态加载，缺失也不会阻塞渲染。 */
-    html, body { margin: 0; height: 100%; background: #f5f6fb; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #f5f6fb; }
+    /* #app 直接固定到视口：不依赖 html/body 的百分比高度链，避免个别 WebView 中高度算成 0 后整页被裁剪。 */
+    #app { position: fixed; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; }
     @media (prefers-color-scheme: dark) { html, body { background: #0b0d17; } }
     #aurora-boot {
       position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 2147483000;
@@ -79,9 +81,9 @@
     @keyframes abDot { 0%, 100% { transform: translateY(0); opacity: 0.35; } 50% { transform: translateY(-5px); opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { .ab-logo i, .ab-logo b, .ab-dots span { -webkit-animation: none; animation: none; } }
   </style>
-  <script type="module" crossorigin src="./assets/panel-Mv4Cs0LY.js"></script>
+  <script type="module" crossorigin src="./assets/panel-w8nf-lqi.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/lyrics-DSaK2fmE.css">
-  <link rel="stylesheet" crossorigin href="./assets/panel-CSpISBme.css">
+  <link rel="stylesheet" crossorigin href="./assets/panel-CZw6bkAa.css">
 </head>
 <body>
   <div id="aurora-boot" role="status" aria-live="polite">
@@ -154,14 +156,12 @@
       };
       window.__auroraBootDone = function () {
         if (finished) return;
-        // 自检：确认 #app 里真的有可见界面，否则不淡出护盾，直接显示诊断卡。
+        // 布局自检由页面入口（panel.ts）做，它会在视口就绪后再回调这里；
+        // 这里只确认 #app 至少渲染出了节点，不再因瞬时 0 高度误判失败。
         var root = doc.getElementById('app');
         var shell = root ? root.querySelector('.shell') : null;
-        var h = 0;
-        try { h = shell ? shell.getBoundingClientRect().height : 0; } catch (e) {}
-        if (!shell || h < 40) {
-          pushError('自检: 脚本已运行但界面没有渲染 (shell=' + (shell ? Math.round(h) + 'px' : 'missing') +
-            ', #app 子节点=' + (root ? root.children.length : 0) + ')');
+        if (!shell) {
+          pushError('自检: 脚本已运行但界面没有渲染 (#app 子节点=' + (root ? root.children.length : 0) + ')');
           showError('页面脚本已运行，但界面内容没有渲染出来。');
           return;
         }
@@ -197,9 +197,9 @@
       setTimeout(function () {
         if (finished) return;
         if (html.getAttribute('data-boot') === 'error') return;
-        if (errors.length) showError('页面在 5 秒内没有完成启动，已收集到以下信息。');
-        else showError('页面在 5 秒内没有完成启动（可能仍在加载资源，或系统 WebView 版本过低）。');
-      }, 5000);
+        if (errors.length) showError('页面在 8 秒内没有完成启动，已收集到以下信息。');
+        else showError('页面在 8 秒内没有完成启动（可能仍在加载资源，或系统 WebView 版本过低）。');
+      }, 8000);
 
       var retry = doc.getElementById('ab-retry');
       if (retry) retry.onclick = function () { try { location.reload(); } catch (e) { location.href = location.href; } };

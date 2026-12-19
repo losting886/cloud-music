@@ -134,6 +134,7 @@ import MiniPlayer from './shared/MiniPlayer.vue';
 import HomeView from './views/HomeView.vue';
 import FeedView from './views/FeedView.vue';
 import DiscoverView from './views/DiscoverView.vue';
+import LibraryView from './views/LibraryView.vue';
 import ProfileView from './views/ProfileView.vue';
 import SearchView from './views/SearchView.vue';
 import DetailView from './views/DetailView.vue';
@@ -188,6 +189,7 @@ import {
 const tabs: Array<{ id: MainTab; label: string; icon: string; fill: string }> = [
   { id: 'home', label: '首页', icon: 'home', fill: 'homeFill' },
   { id: 'feed', label: '刷歌', icon: 'feed', fill: 'feedFill' },
+  { id: 'library', label: '曲库', icon: 'disc', fill: 'disc' },
   { id: 'discover', label: '发现', icon: 'compass', fill: 'compassFill' },
   { id: 'profile', label: '我的', icon: 'user', fill: 'userFill' }
 ];
@@ -195,6 +197,7 @@ const tabs: Array<{ id: MainTab; label: string; icon: string; fill: string }> = 
 const viewMap = {
   home: HomeView,
   feed: FeedView,
+  library: LibraryView,
   discover: DiscoverView,
   profile: ProfileView,
   search: SearchView,
@@ -209,7 +212,7 @@ const viewMap = {
 const stageEl = ref<HTMLElement | null>(null);
 const activeView = computed(() => viewMap[view.value] ?? HomeView);
 const viewKey = computed(() => (view.value === 'detail' ? `detail-${detail.value?.kind ?? ''}-${detail.value?.id ?? ''}` : view.value));
-const showTab = computed(() => ['home', 'feed', 'discover', 'profile'].includes(view.value));
+const showTab = computed(() => ['home', 'feed', 'library', 'discover', 'profile'].includes(view.value));
 const showMini = computed(() => Boolean(currentTrack.value) && !['player', 'lyrics', 'feed'].includes(view.value));
 const tabIndex = computed(() => Math.max(0, tabs.findIndex((item) => item.id === tab.value)));
 const vipActive = computed(() => Boolean(vip.value?.active));
@@ -380,22 +383,32 @@ html,
 body,
 #app {
   height: 100%;
+  width: 100%;
   overflow: hidden;
   background: var(--bg);
 }
 #app {
-  height: 100%;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 </style>
 
 <style scoped>
 .shell {
-  position: relative;
+  /* 固定定位到视口：不依赖祖先百分比高度，视口异常/宿主容器测量延迟时也能占满，
+     避免 height:100% 解析成 0 后 overflow:hidden 把整个界面裁掉（真机白屏根因）。 */
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  height: 100%;
   margin: 0 auto;
   overflow: hidden;
   color: var(--ink);
@@ -475,9 +488,9 @@ body,
   position: relative;
   z-index: 45;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   flex: none;
-  padding: 6px 14px calc(6px + var(--safe-bottom));
+  padding: 6px 8px calc(6px + var(--safe-bottom));
   background: color-mix(in srgb, var(--surface-solid) 80%, transparent);
   backdrop-filter: blur(26px) saturate(1.6);
   -webkit-backdrop-filter: blur(26px) saturate(1.6);
@@ -487,8 +500,8 @@ body,
 .tab-indicator {
   position: absolute;
   top: 8px;
-  left: 14px;
-  width: calc((100% - 28px) / 4);
+  left: 8px;
+  width: calc((100% - 16px) / 5);
   height: 40px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--p-primary) 11%, transparent);
@@ -525,9 +538,10 @@ body,
   animation: tabPop 0.46s var(--ease-spring) both;
 }
 .tab-label {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .tab.active .tab-label {
   font-weight: 800;

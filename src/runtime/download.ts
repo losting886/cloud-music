@@ -1,6 +1,7 @@
 import { hostCall } from '@jieapi/plugin-sdk';
 import type { Track } from './netease';
 import * as ne from './netease';
+import * as musiclib from './musiclib';
 
 /**
  * 下载。
@@ -101,7 +102,11 @@ export async function downloadTrack(
   dataDir: string,
   workspace = ''
 ): Promise<DownloadItem> {
-  const resolved = await ne.resolvePlayUrl(track.id, cookie);
+  const sourceUrl =
+    track.source === 'library'
+      ? await musiclib.vaultSongUrl(track.id)
+      : (await ne.resolvePlayUrl(track.id, cookie)).url;
+  const referer = track.source === 'library' ? 'https://test.300077.xyz/' : 'https://music.163.com/';
   const dir = resolveDownloadDir(dataDir);
   const exportDir = resolveExportDir(workspace);
   const base = `${safeName(track.name)} - ${safeName(track.artist)}`;
@@ -136,11 +141,11 @@ export async function downloadTrack(
   const fetched = await hostCall('host.bash', {
     command:
       `mkdir -p ${sh(dir)} && rm -f ${sh(temp)} && ` +
-      `code=$(curl -sS -L --max-time 180 -H 'Referer: https://music.163.com/' ` +
+      `code=$(curl -sS -L --max-time 240 --connect-timeout 20 -H ${sh(`Referer: ${referer}`)} ` +
       `-H 'User-Agent: Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' ` +
-      `-o ${sh(temp)} -w '%{http_code}' ${sh(resolved.url)}); ` +
+      `-o ${sh(temp)} -w '%{http_code}' ${sh(sourceUrl)}); ` +
       `size=$(stat -c %s ${sh(temp)} 2>/dev/null || echo 0); echo "HTTP=$code SIZE=$size"`,
-    timeout: 200
+    timeout: 260
   });
   const meta = /HTTP=(\d+)\s+SIZE=(\d+)/.exec(fetched.output || '');
   const httpCode = meta ? Number(meta[1]) : 0;
@@ -208,7 +213,7 @@ export async function downloadTrack(
     'echo "EXPORTED=$EXPORTED"'
   ].join('\n');
 
-  const result = await hostCall('host.bash', { command: script, timeout: 240 });
+  const result = await hostCall('host.bash', { command: script, timeout: 290 });
   const outMatch = /RESULT=(.+)/.exec(result.output || '');
   const sizeMatch = /SIZE=(\d+)/.exec(result.output || '');
   const mp3Match = /MP3=(\d)/.exec(result.output || '');

@@ -10,6 +10,12 @@ export interface Track {
   fee: number;
   artistIds: number[];
   albumId: number;
+  /** 曲目来源：缺省为网易云；library 表示自制音乐库。 */
+  source?: 'netease' | 'library';
+  level?: string;
+  br?: number;
+  size?: number;
+  hasLyric?: boolean;
 }
 
 export interface PlaylistRef {
@@ -250,7 +256,7 @@ export interface StatsReport {
   historyCount: number;
 }
 
-export type MainTab = 'home' | 'feed' | 'discover' | 'profile';
+export type MainTab = 'home' | 'feed' | 'library' | 'discover' | 'profile';
 export type AppView = MainTab | 'search' | 'detail' | 'settings' | 'player' | 'lyrics' | 'vip' | 'report';
 
 export interface ToastItem {

@@ -270,8 +270,8 @@
     <section class="about">
       <div class="about-logo"><Icon name="music" :size="26" /></div>
       <b>云音乐 · 极光</b>
-      <small>版本 2.0.0 · 插件 ID losting886.music</small>
-      <small>企业级重构：封面自适应主题 · 逐字歌词 · 跨应用悬浮窗</small>
+      <small>版本 2.0.3 · 插件 ID losting886.music</small>
+      <small>封面自适应主题 · 逐字歌词 · 悬浮窗直关 · 自制无损曲库</small>
     </section>
   </div>
 </template>
