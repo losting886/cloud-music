@@ -68,7 +68,7 @@
 
 ## 📦 安装
 
-1. 到 [Releases](https://github.com/losting886/cloud-music/releases) 下载最新 `cloud-music-2.0.0.zip`（**不小于 10MB**，内含完整内置字库与全部运行时代码）。
+1. 到 [Releases](https://github.com/losting886/cloud-music/releases) 下载最新 `losting886.music_2.0.0.zip`（**不小于 10MB**，内含完整内置字库与全部运行时代码）。
 2. 在 AiCode「设置 → 插件」中选择 zip 安装，或直接把 zip 交给 AiCode 安装。
 3. 首次打开面板即可使用；若要跨应用悬浮歌词，请在设置中按引导开启「显示在其他应用上层」权限。
 
