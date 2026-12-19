@@ -367,7 +367,7 @@ import {
  * 播放页（PlayerView）。
  *
  * 整页配色跟随封面主色：模糊封面 + 三层极光光晕 + 动态唱片。
- * 进度条与逐字歌词预览使用 60fps 平滑时间；队列、评论、倍速都在底部抽屉里完成。
+ * 进度条与歌词高亮使用平滑时间；队列、评论、倍速都在底部抽屉里完成。
  */
 const track = currentTrack;
 const { position: smoothPosition, seeking } = useSmoothPosition();

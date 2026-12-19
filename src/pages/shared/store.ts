@@ -572,6 +572,11 @@ export async function loadLyric(trackId: number, source?: string, force = false)
   const key = `${source === 'library' ? 'library' : 'netease'}:${trackId}`;
   if (!force && lyricKey === key && lyricLines.value.length) return;
   const request = (lyricRequest += 1);
+  // 换歌时先清空上一首歌词：否则新歌请求期间会先挂着旧歌词、拿到结果后整屏替换，出现明显闪跳。
+  if (lyricKey !== key) {
+    lyricLines.value = [];
+    lyricTrackId.value = trackId;
+  }
   lyricLoading.value = true;
   try {
     const result = await invoke<{ lines: LyricLine[] }>('song.lyric', {

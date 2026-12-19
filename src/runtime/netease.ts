@@ -1,5 +1,5 @@
 import { hostCall } from '@jieapi/plugin-sdk';
-import { httpRequest, requestJson } from './net';
+import { httpRequest, requestJson, withCookieFingerprint } from './net';
 
 /** 网易云网页版接口。全部为免登录可用的老接口，登录态只用于解锁更高码率与受限曲目。 */
 const BASE = 'https://music.163.com';
@@ -586,7 +586,7 @@ export async function resolvePlayUrl(
     try {
       const data = await requestJson<{
         data?: Array<{ url?: string | null; code?: number; fee?: number }>;
-      }>(url, { headers: { Cookie: `os=pc; appver=8.9.70; ${cookie}` } });
+      }>(url, { headers: { Cookie: withCookieFingerprint(cookie) } });
       const direct = data.data?.[0]?.url;
       if (direct) return { url: upgradeToHttps(direct), free: false };
     } catch {
@@ -598,7 +598,7 @@ export async function resolvePlayUrl(
     headers: {
       'User-Agent': UA,
       Referer: `${BASE}/`,
-      ...(cookie ? { Cookie: cookie } : {})
+      ...(cookie ? { Cookie: withCookieFingerprint(cookie) } : {})
     }
   });
 

@@ -80,15 +80,7 @@
         <main class="std-lyric" @click="openLyricsPage">
           <template v-if="activeLine">
             <div class="std-line">
-              <span v-if="activeLine.words.length" class="karaoke">
-                <span
-                  v-for="(w, wi) in activeLine.words"
-                  :key="wi"
-                  class="k-word"
-                  :style="{ '--fill': wordFill(activeLine, wi) + '%' }"
-                >{{ w.text }}</span>
-              </span>
-              <span v-else class="std-line-text">{{ activeLine.text }}</span>
+              <span class="std-line-text">{{ activeLine.text || '· · ·' }}</span>
             </div>
             <p v-if="settings.showTranslation && activeLine.trans" class="std-trans ellipsis">{{ activeLine.trans }}</p>
             <p v-else class="std-next ellipsis">{{ nextLineText }}</p>
@@ -154,10 +146,7 @@
         <main class="full-lyric" @click="openLyricsPage">
           <TransitionGroup name="fl" tag="div" class="fl-list">
             <div v-for="item in windowLines" :key="item.index + '-' + item.line.time" class="fl-row" :class="{ active: item.index === activeIndex, near: Math.abs(item.index - activeIndex) === 1 }">
-              <span v-if="item.index === activeIndex && item.line.words.length" class="karaoke">
-                <span v-for="(w, wi) in item.line.words" :key="wi" class="k-word" :style="{ '--fill': wordFill(item.line, wi) + '%' }">{{ w.text }}</span>
-              </span>
-              <span v-else class="fl-text">{{ item.line.text || '· · ·' }}</span>
+              <span class="fl-text">{{ item.line.text || '· · ·' }}</span>
               <span v-if="item.index === activeIndex && settings.showTranslation && item.line.trans" class="fl-trans">{{ item.line.trans }}</span>
             </div>
           </TransitionGroup>
@@ -261,7 +250,7 @@ import type { LyricLine, OverlaySettings, Palette, PlayerState, Track } from './
  *
  * 三种形态：
  * - mini     336×84   一行歌词 + 智能唱片 + 播放/切歌/展开
- * - standard 356×148  两行歌词（逐字扫光）+ 频谱 + 进度条 + 完整控制
+ * - standard 356×148  两行歌词（整行全白高亮）+ 频谱 + 进度条 + 完整控制
  * - full     368×500  完整歌词流 + 频谱 + 队列 / 我喜欢的
  *
  * 防误触与挡视野：锁定后缩成迷你胶囊、降低透明度、只保留一个解锁按钮可点，
@@ -338,7 +327,7 @@ let lastTickAt = 0;
 function loop(): void {
   raf = requestAnimationFrame(loop);
   if (!state.value.playing || dragging) return;
-  // 系统浮层常驻其它应用上层，把重绘节流到约 33ms（30fps）即可保证逐字扫光顺滑，
+  // 系统浮层常驻其它应用上层，把重绘节流到约 33ms（30fps）即可保证歌词切换与进度条顺滑，
   // 同时把常驻耗电与 GPU 占用压到最低。
   const now = performance.now();
   if (now - lastTickAt < 32) return;
@@ -421,16 +410,6 @@ const modeIcon = computed(() => {
 const rootStyle = computed(() => ({
   opacity: String(settings.value.locked ? Math.max(0.42, settings.value.opacity * 0.74) : settings.value.opacity)
 }));
-
-function wordFill(line: LyricLine, wi: number): number {
-  const word = line.words[wi];
-  if (!word) return 0;
-  // word.start / duration 是「相对行首」的秒数，当前播放时间要先减去行时间，
-  // 否则每行的每个字都会在行亮起的第一帧就被算成 100%，退化成整句高亮。
-  const pos = effectivePos.value - line.time;
-  if (word.duration <= 0) return pos >= word.start ? 100 : 0;
-  return clamp(((pos - word.start) / word.duration) * 100, 0, 100);
-}
 
 function fmt(seconds: number): string {
   return formatTime(Number.isFinite(seconds) ? seconds : 0);
@@ -1324,29 +1303,7 @@ onUnmounted(() => {
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4);
 }
 .std-line-text {
-  background: linear-gradient(100deg, #fff 0%, #fff 50%, color-mix(in srgb, var(--p-glow, #a5b0ff) 78%, #fff) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.karaoke {
-  display: inline;
-  white-space: nowrap;
-}
-.k-word {
-  --fill: 0%;
-  background: linear-gradient(
-    90deg,
-    #fff 0%,
-    color-mix(in srgb, var(--p-glow, #a5b0ff) 66%, #fff) calc(var(--fill) - 10%),
-    #fff var(--fill),
-    rgba(255, 255, 255, 0.34) var(--fill),
-    rgba(255, 255, 255, 0.34) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  color: #fff;
 }
 .std-trans,
 .std-next {
@@ -1553,9 +1510,12 @@ onUnmounted(() => {
 .fl-row {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 1px;
+  height: 48px;
   padding: 4px 0;
   opacity: 0.36;
+  /* 固定行高 + 只过渡 opacity / transform，切行时列表不重排，避免抖动与闪烁。 */
   transition: opacity 0.36s ease, transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .fl-row.near {
@@ -1565,7 +1525,6 @@ onUnmounted(() => {
   opacity: 1;
   transform: scale(1.02);
   transform-origin: left center;
-  padding: 6px 0;
 }
 .fl-text {
   font-size: 13px;
@@ -1573,41 +1532,17 @@ onUnmounted(() => {
   line-height: 1.4;
   color: #fff;
 }
-.fl-row.active .fl-text,
-.fl-row.active .karaoke {
-  font-size: 19px;
+.fl-row.active .fl-text {
+  /* 当前行整行全白高亮；不做逐字扫光、不用渐变裁切文字。 */
+  font-size: 18px;
   font-weight: 900;
-  line-height: 1.32;
-  background: linear-gradient(100deg, #fff 0%, #fff 46%, color-mix(in srgb, var(--p-glow, #a5b0ff) 76%, #fff) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--p-glow, #a5b0ff) 32%, transparent));
-}
-.fl-row.active .karaoke {
-  background: none;
-  color: inherit;
-  filter: none;
-}
-.fl-row.active .k-word {
-  background: linear-gradient(
-    90deg,
-    #fff 0%,
-    color-mix(in srgb, var(--p-glow, #a5b0ff) 66%, #fff) calc(var(--fill) - 10%),
-    #fff var(--fill),
-    rgba(255, 255, 255, 0.32) var(--fill),
-    rgba(255, 255, 255, 0.32) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  font-size: 19px;
-  font-weight: 900;
-  line-height: 1.32;
+  line-height: 1.3;
+  color: #fff;
+  text-shadow: 0 0 14px color-mix(in srgb, var(--p-glow, #a5b0ff) 38%, transparent);
 }
 .fl-trans {
-  font-size: 11.5px;
+  font-size: 11px;
+  line-height: 1.3;
   font-weight: 600;
   color: color-mix(in srgb, var(--p-glow, #a5b0ff) 40%, #fff);
 }

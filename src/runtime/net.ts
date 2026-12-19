@@ -35,6 +35,21 @@ export async function httpRequest(
   return { status: result.status, headers, body: result.body };
 }
 
+/**
+ * 给 cookie 补上网易云客户端指纹字段。
+ *
+ * 2026.12 真机反馈：浏览器复制的「新版加密 MUSIC_U」直接请求账号接口会返回
+ * `code:200 但 account:null`（被判为未登录），实测在 cookie 前补
+ * `os=pc; appver=8.9.70;`（网易云官方 Web 端同一套指纹字段）后即可正确识别登录态。
+ * 用户 cookie 里如果已经带了 os= 字段则原样保留，避免重复或覆盖。
+ */
+export function withCookieFingerprint(cookie: string): string {
+  const value = (cookie ?? '').trim();
+  if (!value) return '';
+  if (/(^|;\s*)os=/.test(value)) return value;
+  return `os=pc; appver=8.9.70; ${value}`;
+}
+
 export async function requestJson<T>(
   url: string,
   options: { headers?: Record<string, string>; cookie?: string; timeout?: number } = {}
@@ -45,7 +60,7 @@ export async function requestJson<T>(
     Referer: 'https://music.163.com/',
     ...(options.headers ?? {})
   };
-  if (options.cookie) headers.Cookie = options.cookie;
+  if (options.cookie) headers.Cookie = withCookieFingerprint(options.cookie);
   const response = await httpRequest(url, { headers, ...(options.timeout ? { timeout: options.timeout } : {}) });
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`HTTP ${response.status}`);

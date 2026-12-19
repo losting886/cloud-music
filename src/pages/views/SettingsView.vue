@@ -142,7 +142,7 @@
         <span class="switch" :class="{ on: lyricPrefs.showRoman }"><i></i></span>
       </button>
       <button class="set-toggle" @click="setLyricPrefs({ reduceMotion: !lyricPrefs.reduceMotion })">
-        <span class="set-toggle-text"><b>减少歌词动效</b><small>关闭扫光，只保留逐行高亮</small></span>
+        <span class="set-toggle-text"><b>减少歌词动效</b><small>关闭滚动过渡，只保留整行高亮</small></span>
         <span class="switch" :class="{ on: lyricPrefs.reduceMotion }"><i></i></span>
       </button>
     </section>
@@ -271,7 +271,7 @@
       <div class="about-logo"><Icon name="music" :size="26" /></div>
       <b>云音乐 · 极光</b>
       <small>版本 2.0.5 · 插件 ID losting886.music</small>
-      <small>封面自适应主题 · 逐字歌词 · 悬浮窗直关 · 自制无损曲库</small>
+      <small>封面自适应主题 · 歌词整行高亮 · 悬浮窗直关 · 自制无损曲库</small>
     </section>
   </div>
 </template>

@@ -550,8 +550,13 @@ export const handlers: Record<string, PluginHandler> = {
       await ne.saveCookie('');
       return { ok: true, nickname: '', userId: 0 };
     }
+    if (!/MUSIC_U=/.test(cookie)) {
+      throw new Error('cookie 里没有 MUSIC_U 字段，请粘贴包含 MUSIC_U=... 的完整 Cookie');
+    }
     const info = await ne.accountInfo(cookie);
-    if (!info.ok) throw new Error('cookie 无效或已过期');
+    if (!info.ok) {
+      throw new Error('网易云未识别到登录态：MUSIC_U 可能已过期，请在网页版重新登录后复制最新 Cookie');
+    }
     await ne.saveCookie(cookie);
     return { ok: true, nickname: info.nickname, userId: info.userId, avatarUrl: info.avatarUrl };
   },

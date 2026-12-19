@@ -331,7 +331,7 @@ export async function getVipStatus(realVipType = -1): Promise<VipStatus> {
 
   const unlocked = active;
   const benefits = [
-    { id: 'lyric', icon: 'sparkles', title: '逐字歌词动效', desc: '卡拉 OK 扫光与渐变高亮', unlocked: true },
+    { id: 'lyric', icon: 'sparkles', title: '歌词沉浸动效', desc: '整行全白高亮与丝滑滚动', unlocked: true },
     { id: 'overlay', icon: 'overlay', title: '悬浮歌词窗', desc: '跨应用显示，可拖动与锁定', unlocked: true },
     { id: 'theme', icon: 'palette', title: '会员主题配色', desc: '极光主题与专属徽章', unlocked },
     { id: 'stats', icon: 'chart', title: '听歌周报', desc: '近 7 天收听趋势与排行', unlocked: true },

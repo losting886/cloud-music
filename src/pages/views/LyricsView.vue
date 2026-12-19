@@ -79,8 +79,8 @@
         </div>
       </div>
 
-      <!-- 歌词滚动轨道 -->
-      <div v-else ref="trackEl" class="ly-track" :style="trackStyle">
+      <!-- 歌词滚动轨道：每次换新歌词重建并整轨淡入，切歌不闪骨架、不残留旧歌词 -->
+      <div v-else :key="lyricRevision" ref="trackEl" class="ly-track" :style="trackStyle">
         <div class="ly-pad" :style="{ height: focusTop + 'px' }"></div>
         <div
           v-for="(line, index) in displayLines"
@@ -92,29 +92,21 @@
         >
           <span v-if="line.roman && lyricPrefs.showRoman" class="ly-roman">{{ line.roman }}</span>
 
-          <!-- 当前行：逐字扫光 -->
-          <span v-if="index === activeIndex && line.words.length" class="ly-text ly-karaoke" :style="{ '--ly-fit': fitSize(line.text) + 'px' }">
-            <span
-              v-for="(word, wi) in line.words"
-              :key="wi"
-              class="ly-word"
-              :class="{ sung: wordFill(line, wi) >= 100 }"
-              :style="{ '--fill': wordFill(line, wi) + '%' }"
-            >{{ word.text }}</span>
-          </span>
-          <span v-else class="ly-text" :style="index === activeIndex ? { '--ly-fit': fitSize(line.text) + 'px' } : undefined">{{ line.text }}</span>
+          <!-- 整行全白高亮：所有行使用固定字号（按行宽自适应），切换当前行时不改变字号/字重，
+               只过渡透明度与 transform，避免整列重排造成的卡顿和闪烁。 -->
+          <span class="ly-text" :style="{ '--ly-fit': (lineFits[index] || lyricPrefs.size) + 'px' }">{{ line.text }}</span>
 
           <span v-if="line.trans && lyricPrefs.showTrans" class="ly-trans">{{ line.trans }}</span>
         </div>
         <div class="ly-pad" :style="{ height: padBottom + 'px' }"></div>
       </div>
 
-      <!-- 加载骨架 -->
-      <div v-if="lyricLoading && !displayLines.length && !pure" class="ly-skeleton">
+      <!-- 加载骨架：加载超过一小段时间才显示，避免切歌瞬间闪一下 -->
+      <div v-if="showSkeleton" class="ly-skeleton">
         <div class="skeleton" style="width: 72%; height: 26px"></div>
         <div class="skeleton" style="width: 54%; height: 26px"></div>
         <div class="skeleton" style="width: 64%; height: 26px"></div>
-        <span class="t-muted">正在获取逐字歌词…</span>
+        <span class="t-muted">正在加载歌词…</span>
       </div>
 
       <!-- 回到当前 -->
@@ -224,7 +216,7 @@
           <span class="switch" :class="{ on: lyricPrefs.showRoman }"><i></i></span>
         </button>
         <button class="set-toggle" @click="toggleReduce">
-          <span class="set-toggle-text"><b>减少动效</b><small>关闭扫光与位移，只保留高亮</small></span>
+          <span class="set-toggle-text"><b>减少动效</b><small>关闭滚动过渡，只保留整行高亮</small></span>
           <span class="switch" :class="{ on: lyricPrefs.reduceMotion }"><i></i></span>
         </button>
         <button class="pill-btn ghost block" @click="resetLyric">
@@ -256,6 +248,7 @@ import {
   lyricLines,
   lyricLoading,
   lyricPrefs,
+  lyricTrackId,
   nextTrack,
   player,
   prevTrack,
@@ -271,11 +264,12 @@ import {
  * 设计要点：
  * 1. 整页只有一个视觉重心：居中的歌词流。没有多余卡片、没有按钮堆叠；
  *    背景是模糊封面 + 封面主色极光，文字浮在其上，留白充足。
- * 2. 当前行逐字扫光：每个字按自己的起止时间填充渐变，由 60fps 平滑时钟驱动，
- *    不依赖 200ms 一次的进度推送，所以扫光像流水一样连续。
+ * 2. 当前行整行全白高亮：不再做逐字扫光（逐字时间轴与音频对齐误差大、每帧重绘耗性能），
+ *    所有行固定字号、固定行高，切换当前行只过渡 opacity 与 transform，不再触发整列重排；
+ *    行位置缓存后直接驱动 track 的 translate3d，切换时零布局抖动、丝滑不闪。
  * 3. 当前行自动停在屏幕约 1/3 处；手动拖动歌词后出现「回到当前」，
  *    4 秒无操作自动归位，既不打断阅读也不错过进度。
- * 4. 进度条、播放键、扫光、光晕全部取封面色板变量，换歌即换肤。
+ * 4. 进度条、播放键、高亮光晕全部取封面色板变量，换歌即换肤。
  */
 const track = computed(() => {
   const s = player.value;
@@ -293,6 +287,12 @@ const FOCUS_RATIO = 0.34;
 
 const showSettings = ref(false);
 const showSpectrum = ref(true);
+
+/** 歌词加载骨架延迟显示：正常 100~300ms 内返回时完全不出现，避免切歌闪屏。 */
+const showSkeleton = ref(false);
+let skeletonTimer = 0;
+/** 歌词版本号：换新歌词时重建整轨并淡入。 */
+const lyricRevision = ref(0);
 
 const liked = computed(() => (track.value ? favoriteIds.value.has(track.value.id) : false));
 
@@ -342,16 +342,8 @@ function fitSize(text: string): number {
   return Math.max(16, Math.min(base, max));
 }
 
-function wordFill(line: LyricLine, wordIndex: number): number {
-  if (!line.words.length) return 0;
-  const word = line.words[wordIndex];
-  if (!word) return 0;
-  // word.start / word.duration 是「相对行首」的秒数，当前播放时间要先减去行时间，
-  // 否则每行的每个字都会在行亮起的第一帧就被算成 100%，退化成整句高亮。
-  const pos = effectivePosition.value - line.time;
-  if (word.duration <= 0) return pos >= word.start ? 100 : 0;
-  return clamp(((pos - word.start) / word.duration) * 100, 0, 100);
-}
+/** 预先算好每行的自适应字号，切行重渲染时无需重复扫描文本。 */
+const lineFits = computed<number[]>(() => displayLines.value.map((line) => fitSize(line.text)));
 
 function lineClass(index: number): Record<string, boolean> {
   const active = index === activeIndex.value;
@@ -394,11 +386,16 @@ const autoScroll = ref(0);
 const manualScroll = ref(0);
 const userDrifting = ref(false);
 const dragging = ref(false);
+/** 切歌 / 换歌词的瞬间关闭滚动过渡，直接定位到新歌词当前行，避免从旧位置滑过去。 */
+const snap = ref(false);
+let lineOffsets: number[] = [];
+let trackHeight = 0;
 let dragStartY = 0;
 let dragStartScroll = 0;
 let movedDistance = 0;
 let suppressClick = false;
 let driftTimer = 0;
+let snapTimer = 0;
 
 function setLineEl(el: unknown, index: number): void {
   lineEls[index] = (el as HTMLElement | null) ?? null;
@@ -410,9 +407,8 @@ function setLineEl(el: unknown, index: number): void {
  * 同时向下最多滚到 0（第一行停在焦点位），所以向下拖动时歌词永远不会被推出屏幕。
  */
 function maxScrollValue(): number {
-  const h = contentHeight.value || trackEl.value?.offsetHeight || 0;
-  if (!h) return 0;
-  return Math.max(0, Math.round(h - stageH.value * 0.56));
+  if (!trackHeight) return 0;
+  return Math.max(0, Math.round(trackHeight - stageH.value * 0.56));
 }
 
 /** 当前实际滚动量：自动跟随当前行，或用户手动浏览的绝对位置（始终夹在 [0, max] 内）。 */
@@ -421,21 +417,54 @@ const scrollValue = computed(() => {
   return clamp(manualScroll.value, 0, maxScrollValue());
 });
 
+/**
+ * 当前行滚动目标：直接查缓存的行位置。
+ * 歌词行高已固定（切换当前行不改字号 / 行距 / padding），所以切行时无需重新测量 DOM，
+ * 高亮变化与轨道位移在同一帧内提交，彻底消除「先跳一下再滚动」的卡顿与闪烁。
+ */
 function measureScroll(): void {
-  const h = trackEl.value?.offsetHeight ?? 0;
-  if (h) contentHeight.value = h;
-  const el = lineEls[activeIndex.value];
-  if (!el) return;
-  const top = el.offsetTop;
+  const top = lineOffsets[activeIndex.value];
+  if (top === undefined) return;
   const target = Math.max(0, top - stageH.value * FOCUS_RATIO);
   autoScroll.value = Math.min(target, maxScrollValue());
+}
+
+/** 批量测量行位置与轨道高度：仅在歌词内容、字号、行距、舞台尺寸变化时执行。 */
+function measureLayout(): void {
+  const trackNode = trackEl.value;
+  if (!trackNode) return;
+  trackHeight = trackNode.offsetHeight || 0;
+  if (trackHeight) contentHeight.value = trackHeight;
+  const count = displayLines.value.length;
+  if (!count) {
+    lineOffsets = [];
+    return;
+  }
+  if (lineOffsets.length !== count) lineOffsets = new Array<number>(count).fill(0);
+  // 顺序读取 offsetTop：一次布局计算后连续取数，避免读写交替触发布局抖动。
+  for (let i = 0; i < count; i += 1) {
+    const el = lineEls[i];
+    if (el) lineOffsets[i] = el.offsetTop;
+  }
+  measureScroll();
+}
+
+function snapScroll(): void {
+  snap.value = true;
+  window.clearTimeout(snapTimer);
+  snapTimer = window.setTimeout(() => {
+    snap.value = false;
+  }, 90);
 }
 
 const trackStyle = computed(() => {
   const y = -scrollValue.value;
   return {
     transform: `translate3d(0, ${y}px, 0)`,
-    transition: dragging.value || lyricPrefs.value.reduceMotion || userDrifting.value ? 'none' : 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)'
+    transition:
+      dragging.value || snap.value || lyricPrefs.value.reduceMotion || userDrifting.value
+        ? 'none'
+        : 'transform 0.58s cubic-bezier(0.22, 1, 0.36, 1)'
   };
 });
 
@@ -547,15 +576,15 @@ function onBarUp(event: PointerEvent): void {
 async function stepPref(key: 'size' | 'gap', delta: number): Promise<void> {
   const next = key === 'size' ? clamp(lyricPrefs.value.size + delta, 18, 40) : clamp(lyricPrefs.value.gap + delta, 10, 56);
   await setLyricPrefs({ [key]: next });
-  requestAnimationFrame(() => measureScroll());
+  requestAnimationFrame(() => measureLayout());
 }
 async function toggleTrans(): Promise<void> {
   await setLyricPrefs({ showTrans: !lyricPrefs.value.showTrans });
-  nextTick(() => measureScroll());
+  void nextTick(() => measureLayout());
 }
 async function toggleRoman(): Promise<void> {
   await setLyricPrefs({ showRoman: !lyricPrefs.value.showRoman });
-  nextTick(() => measureScroll());
+  void nextTick(() => measureLayout());
 }
 async function toggleReduce(): Promise<void> {
   await setLyricPrefs({ reduceMotion: !lyricPrefs.value.reduceMotion });
@@ -581,7 +610,7 @@ async function resetLyric(): Promise<void> {
     reduceMotion: false
   });
   await nextTick();
-  measureScroll();
+  measureLayout();
   recenter();
 }
 
@@ -619,22 +648,56 @@ let measureTimer = 0;
 function scheduleMeasure(delay = 0): void {
   window.clearTimeout(measureTimer);
   measureTimer = window.setTimeout(() => {
-    measureScroll();
+    measureLayout();
   }, delay);
 }
 
 watch(
   () => activeIndex.value,
   () => {
-    // 切换当前行时：先渲染激活态字重导致的行高变化，下一帧再量位置更稳。
-    void nextTick(() => scheduleMeasure(0));
+    // 行高恒定 → 行位置缓存仍然有效：直接同步更新滚动目标，高亮与位移同一帧提交。
+    measureScroll();
   }
 );
 
 watch(
-  () => [displayLines.value.length, lyricPrefs.value.size, lyricPrefs.value.gap, lyricPrefs.value.showTrans, lyricPrefs.value.showRoman, showSpectrum.value],
+  () => lyricLines.value,
   () => {
-    void nextTick(() => scheduleMeasure(60));
+    // 换新歌词：清掉旧的行位置缓存与手动浏览状态，瞬时定位到新歌当前行，再从新歌开始平滑跟随。
+    lyricRevision.value += 1;
+    lineOffsets = [];
+    trackHeight = 0;
+    recenter();
+    snapScroll();
+    void nextTick(() => {
+      scheduleMeasure(0);
+      scheduleMeasure(140);
+    });
+  }
+);
+
+watch(
+  [() => lyricLoading.value, () => displayLines.value.length, () => pure.value],
+  ([loading, count]) => {
+    window.clearTimeout(skeletonTimer);
+    if (!loading || count > 0) {
+      showSkeleton.value = false;
+      return;
+    }
+    skeletonTimer = window.setTimeout(() => {
+      if (lyricLoading.value && !displayLines.value.length && !pure.value) showSkeleton.value = true;
+    }, 320);
+  },
+  { immediate: true }
+);
+
+watch(
+  () => [displayLines.value.length, lyricPrefs.value.size, lyricPrefs.value.gap, lyricPrefs.value.showTrans, lyricPrefs.value.showRoman, showSpectrum.value, lyricTrackId.value],
+  () => {
+    void nextTick(() => {
+      scheduleMeasure(0);
+      scheduleMeasure(140);
+    });
   }
 );
 
@@ -642,7 +705,7 @@ watch(
   () => player.value.index,
   () => {
     recenter();
-    scheduleMeasure(120);
+    snapScroll();
   }
 );
 
@@ -658,8 +721,11 @@ onMounted(() => {
       resizeObserver.observe(el);
     }
   }
-  scheduleMeasure(80);
-  scheduleMeasure(320);
+  void nextTick(() => {
+    measureLayout();
+    // 部分 WebView 首帧字体/布局尚未稳定，补一次延迟测量。
+    window.setTimeout(() => measureLayout(), 220);
+  });
   // 内置字库加载完成后行高会变化，补一次测量，保证滚动上限与当前行定位准确。
   if (document.fonts && document.fonts.ready) {
     void document.fonts.ready.then(() => scheduleMeasure(0)).catch(() => undefined);
@@ -671,6 +737,8 @@ onUnmounted(() => {
   resizeObserver = null;
   window.clearTimeout(measureTimer);
   window.clearTimeout(driftTimer);
+  window.clearTimeout(snapTimer);
+  window.clearTimeout(skeletonTimer);
 });
 
 void lineDuration;
@@ -703,10 +771,11 @@ void lineDuration;
   width: 136%;
   height: 136%;
   object-fit: cover;
+  /* 模糊与缩放保持静态，只用 opacity 淡入：旧版 WebView 上动画化 filter: blur 会整页重绘，明显卡顿。 */
   filter: blur(42px) saturate(1.8) brightness(0.7);
   transform: scale(1.26);
   opacity: 0.86;
-  animation: lyBgIn 1.1s var(--ease-out) both;
+  animation: lyBgFade 0.55s ease both;
 }
 .ly-bg-tint {
   position: absolute;
@@ -757,10 +826,9 @@ void lineDuration;
 .ly-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.07;
+  opacity: 0.05;
   background-image: radial-gradient(rgba(255, 255, 255, 0.9) 0.6px, transparent 0.6px);
   background-size: 5px 5px;
-  mix-blend-mode: overlay;
 }
 
 /* ---------- 顶栏 ---------- */
@@ -781,9 +849,8 @@ void lineDuration;
   flex: none;
   border-radius: 50%;
   color: #fff;
-  background: rgba(10, 12, 26, 0.34);
+  background: rgba(10, 12, 26, 0.5);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(14px);
   transition: transform var(--dur-2) var(--ease-spring), background var(--dur-2) ease, color var(--dur-2) ease;
 }
 .ly-round:active {
@@ -806,9 +873,8 @@ void lineDuration;
   height: 46px;
   padding: 0 12px 0 5px;
   border-radius: 999px;
-  background: rgba(10, 12, 26, 0.34);
+  background: rgba(10, 12, 26, 0.5);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
   cursor: pointer;
   transition: transform var(--dur-2) var(--ease-spring);
 }
@@ -893,9 +959,8 @@ void lineDuration;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: rgba(255, 255, 255, 0.72);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.11);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(12px);
   transition: transform var(--dur-2) var(--ease-spring), color var(--dur-2) ease, background var(--dur-2) ease, border-color var(--dur-2) ease;
 }
 .ly-chip:active {
@@ -928,7 +993,9 @@ void lineDuration;
   display: flex;
   flex-direction: column;
   padding: 0 22px;
-  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+  /* 新歌词整轨淡入：只做 opacity，不触碰布局与 transform 定位。 */
+  animation: lyTrackIn 0.28s ease both;
 }
 .ly-line {
   position: relative;
@@ -940,11 +1007,15 @@ void lineDuration;
   padding: calc(var(--ly-gap, 30px) / 2) 0;
   transform-origin: var(--ly-align, left) center;
   cursor: pointer;
+  /* 固定行高：切行只过渡 opacity 与 transform（合成属性），不改字号 / 字重 / padding，
+     整列不会重排；高亮与滚动在同一帧提交，旧 WebView 上也顺滑不闪。 */
+  opacity: 0.34;
+  transform: scale(0.86);
   transition: opacity 0.42s ease, transform 0.5s var(--ease-out);
-  opacity: 0.38;
 }
 .ly-line.near {
-  opacity: 0.62;
+  opacity: 0.64;
+  transform: scale(0.92);
 }
 .ly-line.far {
   opacity: 0.26;
@@ -954,10 +1025,12 @@ void lineDuration;
 }
 /* 手动滑动浏览时，所有行都保持可读；避免滑到远处时因沿用「非当前行」淡化而看不清。 */
 .ly.drifting .ly-line {
-  opacity: 0.66;
+  opacity: 0.68;
+  transform: scale(0.94);
 }
 .ly.drifting .ly-line.near {
-  opacity: 0.78;
+  opacity: 0.8;
+  transform: scale(0.96);
 }
 .ly.drifting .ly-line.far,
 .ly.drifting .ly-line.passed {
@@ -965,85 +1038,45 @@ void lineDuration;
 }
 .ly.drifting .ly-line.active {
   opacity: 1;
+  transform: scale(1.03);
 }
 .ly-line.active {
   opacity: 1;
   transform: scale(1.02);
-  padding-top: calc(var(--ly-gap, 30px) / 2 + 4px);
-  padding-bottom: calc(var(--ly-gap, 30px) / 2 + 6px);
 }
 .ly-text {
   display: block;
   max-width: 100%;
-  font-size: calc(var(--ly-size, 24px) - 6px);
-  font-weight: 700;
+  /* 字号只由行宽决定（--ly-fit），激活前后不变，行盒高度恒定，切换时零重排。 */
+  font-size: var(--ly-fit, var(--ly-size, 24px));
+  font-weight: 800;
   line-height: 1.42;
   letter-spacing: -0.005em;
-  color: rgba(255, 255, 255, 0.86);
+  color: #fff;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
-  transition: font-size 0.42s var(--ease-out), color 0.42s ease, text-shadow 0.42s ease, letter-spacing 0.42s ease;
+  transition: text-shadow 0.36s ease;
   word-break: break-word;
 }
 .ly-line.active .ly-text {
-  font-size: var(--ly-fit, var(--ly-size, 24px));
-  font-weight: 900;
-  letter-spacing: 0;
-  text-wrap: balance;
+  /* 全白高亮：整行纯白 + 柔光，不再使用渐变裁切文字（旧 WebView 合成时容易闪烁）。 */
   color: #fff;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.42), 0 0 26px color-mix(in srgb, var(--p-glow) 55%, transparent);
-  animation: lyLineIn 0.5s var(--ease-out) both;
 }
-.ly-line.active .ly-text:not(.ly-karaoke) {
-  background: linear-gradient(100deg, #ffffff 0%, #ffffff 46%, color-mix(in srgb, var(--p-glow) 76%, #fff) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.ly-karaoke {
-  display: inline;
-  line-height: 1.5;
-}
-.ly-word {
-  --fill: 0%;
-  display: inline;
-  background: linear-gradient(
-    90deg,
-    #ffffff 0%,
-    color-mix(in srgb, var(--p-glow) 66%, #ffffff) calc(var(--fill) - 8%),
-    #ffffff var(--fill),
-    rgba(255, 255, 255, 0.3) var(--fill),
-    rgba(255, 255, 255, 0.3) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  text-shadow: none;
-  transition: filter 0.2s ease;
-}
-.ly-word.sung {
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--p-glow) 42%, transparent));
-}
-.reduce-motion .ly-line.active .ly-text {
-  animation: none;
-}
-.reduce-motion .ly-word {
-  transition: none;
+.reduce-motion .ly-line {
+  transition: opacity 0.2s ease;
 }
 .ly-trans {
   display: block;
   max-width: 100%;
-  font-size: calc((var(--ly-size, 24px)) * 0.56);
+  font-size: calc((var(--ly-size, 24px)) * 0.58);
   font-weight: 600;
   line-height: 1.5;
   color: rgba(255, 255, 255, 0.56);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
-  transition: color 0.42s ease, font-size 0.42s ease;
+  transition: color 0.36s ease;
 }
 .ly-line.active .ly-trans {
-  font-size: calc((var(--ly-size, 24px)) * 0.6);
   color: color-mix(in srgb, var(--p-glow) 34%, #ffffff);
-  animation: lyTransIn 0.6s var(--ease-out) both;
 }
 .ly-roman {
   display: block;
@@ -1470,38 +1503,20 @@ void lineDuration;
 }
 
 /* ---------- 关键帧 ---------- */
-@keyframes lyBgIn {
+@keyframes lyBgFade {
   0% {
     opacity: 0;
-    transform: scale(1.5) rotate(2deg);
-    filter: blur(70px) brightness(0.4);
   }
   100% {
     opacity: 0.86;
-    transform: scale(1.34) rotate(0deg);
-    filter: blur(52px) saturate(1.8) brightness(0.7);
   }
 }
-@keyframes lyLineIn {
-  0% {
-    opacity: 0.4;
-    transform: translateY(10px) scale(0.96);
-    filter: blur(4px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-@keyframes lyTransIn {
+@keyframes lyTrackIn {
   0% {
     opacity: 0;
-    transform: translateY(6px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 </style>

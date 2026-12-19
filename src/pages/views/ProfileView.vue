@@ -355,6 +355,8 @@ let qrTimer = 0;
 
 const cookieText = ref('');
 const cookieBusy = ref(false);
+/** 扫码状态轮询连续失败计数：连续失败说明网络不稳，停止轮询并引导改用其它方式。 */
+let qrFailCount = 0;
 
 const newName = ref('');
 const nameIdeas = ['深夜循环', '通勤路上', '周末午后', '运动燃脂', '安静读书', '旅行歌单'];
@@ -396,15 +398,25 @@ async function startQr(): Promise<void> {
   qrCode.value = 0;
   qrSvg.value = '';
   qrMessage.value = '正在获取二维码';
+  qrFailCount = 0;
   try {
-    const result = await invoke<{ key: string; url: string }>('account.qrStart');
+    let result: { key: string; url: string };
+    try {
+      result = await invoke<{ key: string; url: string }>('account.qrStart');
+    } catch {
+      // 网络抖动时自动重试一次，再失败才提示切换登录方式。
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      result = await invoke<{ key: string; url: string }>('account.qrStart');
+    }
     qrKey.value = result.key;
     qrUrl.value = result.url;
     qrSvg.value = await makeQrSvg(result.url);
     qrMessage.value = '请用网易云音乐 App 扫码';
     qrTimer = window.setInterval(() => void pollQr(), 2000);
   } catch (error) {
-    qrMessage.value = '获取二维码失败：' + (error instanceof Error ? error.message : '网络异常');
+    // 不改 UI，只在状态文案里给出切换登录方式的引导。
+    const detail = error instanceof Error && error.message ? error.message : '网络异常';
+    qrMessage.value = `获取二维码失败（${detail}）· 请展开下方「使用 Cookie 登录」改用 Cookie 方式`;
   }
 }
 
@@ -412,6 +424,7 @@ async function pollQr(): Promise<void> {
   if (!qrKey.value) return;
   try {
     const result = await invoke<{ code: number; message: string; nickname?: string }>('account.qrCheck', { key: qrKey.value });
+    qrFailCount = 0;
     qrCode.value = result.code;
     if (result.code === 801) {
       qrMessage.value = result.message || '等待扫码';
@@ -432,7 +445,15 @@ async function pollQr(): Promise<void> {
       qrMessage.value = result.message || '等待扫码';
     }
   } catch (error) {
-    qrMessage.value = error instanceof Error ? error.message : '查询登录状态失败';
+    qrFailCount += 1;
+    const detail = error instanceof Error && error.message ? error.message : '查询登录状态失败';
+    if (qrFailCount >= 4) {
+      window.clearInterval(qrTimer);
+      qrKey.value = '';
+      qrMessage.value = `${detail} · 扫码状态查询失败，请点击「刷新二维码」重试，或展开下方「使用 Cookie 登录」改用 Cookie 方式`;
+      return;
+    }
+    qrMessage.value = detail;
   }
 }
 
@@ -468,7 +489,7 @@ async function saveCookieLogin(): Promise<void> {
     await Promise.allSettled([refreshAccount(), refreshVip()]);
     closeLogin();
   } catch (error) {
-    toast(error instanceof Error ? error.message : 'Cookie 无效或已过期', 'warning', 'error');
+    toast(error instanceof Error && error.message ? error.message : 'Cookie 校验未通过，请确认 MUSIC_U 未过期后重试', 'warning', 'error');
   } finally {
     cookieBusy.value = false;
   }
