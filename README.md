@@ -1,3 +1,5 @@
+！下次更新MV！
+
 # 云音乐 · 极光（Cloud Music Aurora 2.0）
 
 > 作者 QQ：**3962769069** · 插件 ID：`losting886.music` · 当前版本：**2.0.5**
