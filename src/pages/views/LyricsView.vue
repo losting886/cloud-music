@@ -346,7 +346,9 @@ function wordFill(line: LyricLine, wordIndex: number): number {
   if (!line.words.length) return 0;
   const word = line.words[wordIndex];
   if (!word) return 0;
-  const pos = effectivePosition.value;
+  // word.start / word.duration 是「相对行首」的秒数，当前播放时间要先减去行时间，
+  // 否则每行的每个字都会在行亮起的第一帧就被算成 100%，退化成整句高亮。
+  const pos = effectivePosition.value - line.time;
   if (word.duration <= 0) return pos >= word.start ? 100 : 0;
   return clamp(((pos - word.start) / word.duration) * 100, 0, 100);
 }

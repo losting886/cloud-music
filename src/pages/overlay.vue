@@ -425,8 +425,11 @@ const rootStyle = computed(() => ({
 function wordFill(line: LyricLine, wi: number): number {
   const word = line.words[wi];
   if (!word) return 0;
-  if (word.duration <= 0) return effectivePos.value >= word.start ? 100 : 0;
-  return clamp(((effectivePos.value - word.start) / word.duration) * 100, 0, 100);
+  // word.start / duration 是「相对行首」的秒数，当前播放时间要先减去行时间，
+  // 否则每行的每个字都会在行亮起的第一帧就被算成 100%，退化成整句高亮。
+  const pos = effectivePos.value - line.time;
+  if (word.duration <= 0) return pos >= word.start ? 100 : 0;
+  return clamp(((pos - word.start) / word.duration) * 100, 0, 100);
 }
 
 function fmt(seconds: number): string {
@@ -558,16 +561,26 @@ const onBarMove2 = (e: PointerEvent): void => move(e);
 const onBarUp2 = (e: PointerEvent): void => up(e);
 
 // ---------------------------------------------------------------------------
-// 悬浮窗拖动
+// 悬浮窗拖动与长按
 //
-// 宿主原生拖动手柄（overlay.setDragRegion）只能覆盖一块矩形，旧版仅覆盖封面 + 标题的小区域，
-// 手感上「大部分地方拖不动」。现在改为页面内指针拖动：
-// - 宿主支持 overlay.moveBy 时，把原生拖动手柄清零，整张卡片（除按钮 / 进度条 / 滚动列表）
-//   都能按住拖动，位移按帧合并后调用 overlay.moveBy 移动窗口，避免桥接高频调用；
-// - 宿主不支持 moveBy 的旧版本退回原生 dragRegion（仅封面 + 标题区域）。
+// 两个宿主约束决定了这里的实现方式：
+// 1. 宿主 overlay.setDragRegion 要求宽高必须为正数，传 0×0 会抛 PARAM_INVALID；
+//    一旦调用失败，原生 dragHandle 会保持初始的「铺满整窗」状态，把所有触摸都吃掉——
+//    表现为按钮/歌词都点不动，只有拖动和长按还能用。因此这里改为上报 1×1 的不可见区域，
+//    让原生手柄不再拦截触摸，整张卡片（除按钮 / 进度条 / 滚动列表）由页面 JS 拖动；
+// 2. 原生手柄缩小后 host 的 longPress 不会再触发，长按锁定 / 解锁改由页面内计时器完成。
+//
+// - 宿主支持 overlay.moveBy 时：JS 指针拖动，位移按帧合并后调用 overlay.moveBy；
+// - 宿主不支持 moveBy 的旧版本退回原生 dragRegion（仅封面 + 标题区域），长按仍走宿主。
 // ---------------------------------------------------------------------------
 let dragFrame = 0;
 let pumpFrame = 0;
+let longPressTimer = 0;
+const LONG_PRESS_MS = 520;
+
+// 宿主校验 width/height > 0，1×1 的透明角落既能通过校验，又不会挡住任何可点内容。
+const HIDDEN_DRAG_REGION = { left: 0, top: 0, width: 1, height: 1 };
+
 const jsDrag = {
   active: false,
   moved: false,
@@ -578,7 +591,13 @@ const jsDrag = {
   lastY: 0,
   sentX: 0,
   sentY: 0,
+  rawStartX: 0,
+  rawStartY: 0,
+  clientStartX: 0,
+  clientStartY: 0,
   useScreen: true,
+  calibrated: false,
+  scale: 1,
   suppressUntil: 0
 };
 const NO_DRAG = 'button, input, textarea, select, a, .bar, .full-lyric, .full-list, [data-no-drag]';
@@ -588,8 +607,24 @@ function hasMoveBy(): boolean {
   return Boolean(overlay && typeof overlay.moveBy === 'function');
 }
 
+function clearLongPress(): void {
+  if (longPressTimer) {
+    window.clearTimeout(longPressTimer);
+    longPressTimer = 0;
+  }
+}
+
+function vibrate(ms = 12): void {
+  try {
+    const nav = navigator as Navigator & { vibrate?: (pattern: number | number[]) => boolean };
+    if (typeof nav.vibrate === 'function') nav.vibrate(ms);
+  } catch {
+    // 忽略：部分 WebView 不支持震动。
+  }
+}
+
 function onCardDown(event: PointerEvent): void {
-  if (settings.value.locked || !hasMoveBy()) return;
+  if (!hasMoveBy()) return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   const target = event.target as HTMLElement | null;
   if (target && target.closest(NO_DRAG)) return;
@@ -598,12 +633,55 @@ function onCardDown(event: PointerEvent): void {
   jsDrag.id = event.pointerId;
   // 窗口会跟随手指移动，clientX 会被自身位移抵消；优先用屏幕坐标 screenX/screenY。
   jsDrag.useScreen = event.screenX !== 0 || event.screenY !== 0;
+  jsDrag.rawStartX = event.screenX;
+  jsDrag.rawStartY = event.screenY;
+  jsDrag.clientStartX = event.clientX;
+  jsDrag.clientStartY = event.clientY;
   jsDrag.startX = jsDrag.useScreen ? event.screenX : event.clientX;
   jsDrag.startY = jsDrag.useScreen ? event.screenY : event.clientY;
   jsDrag.lastX = jsDrag.startX;
   jsDrag.lastY = jsDrag.startY;
   jsDrag.sentX = 0;
   jsDrag.sentY = 0;
+  jsDrag.calibrated = false;
+  jsDrag.scale = 1;
+  // 页面内长按：静止按住 520ms 切换锁定 / 解锁，与宿主原生长按行为保持一致。
+  clearLongPress();
+  const pointerId = event.pointerId;
+  longPressTimer = window.setTimeout(() => {
+    longPressTimer = 0;
+    if (!jsDrag.active || jsDrag.moved || jsDrag.id !== pointerId) return;
+    jsDrag.active = false;
+    jsDrag.id = -1;
+    jsDrag.suppressUntil = performance.now() + 460;
+    vibrate(14);
+    toggleLock();
+  }, LONG_PRESS_MS);
+}
+
+/**
+ * 兼容部分 WebView 把 screenX/screenY 报成物理像素的情况：
+ * 第一次移动（尚未调用 moveBy）时用同一次事件的 screen 增量 / client 增量算出比例，
+ * 把后续屏幕坐标换算回 CSS 像素（dp），保证窗口跟手速度与手指一致。
+ */
+function calibrateDragScale(event: PointerEvent): void {
+  const dSX = event.screenX - jsDrag.rawStartX;
+  const dSY = event.screenY - jsDrag.rawStartY;
+  const dCX = event.clientX - jsDrag.clientStartX;
+  const dCY = event.clientY - jsDrag.clientStartY;
+  const useX = Math.abs(dSX) >= Math.abs(dSY);
+  const screenSpan = useX ? Math.abs(dSX) : Math.abs(dSY);
+  const clientSpan = useX ? Math.abs(dCX) : Math.abs(dCY);
+  if (clientSpan < 2.5 || screenSpan <= 0) return;
+  const ratio = screenSpan / clientSpan;
+  if (ratio > 1.15 && ratio < 5.5) {
+    jsDrag.scale = ratio;
+    jsDrag.startX = jsDrag.rawStartX / ratio;
+    jsDrag.startY = jsDrag.rawStartY / ratio;
+    jsDrag.lastX = jsDrag.startX;
+    jsDrag.lastY = jsDrag.startY;
+  }
+  jsDrag.calibrated = true;
 }
 
 function pumpDrag(): void {
@@ -611,8 +689,11 @@ function pumpDrag(): void {
   if (!jsDrag.active || !jsDrag.moved) return;
   const totalX = jsDrag.lastX - jsDrag.startX;
   const totalY = jsDrag.lastY - jsDrag.startY;
-  const stepX = Math.trunc(totalX - jsDrag.sentX);
-  const stepY = Math.trunc(totalY - jsDrag.sentY);
+  // 屏幕坐标不随窗口移动而变，按「累计位移 - 已发送位移」取增量；
+  // 少数 WebView 拿不到 screenX/Y 退回 clientX 时，窗口每移动一次 clientX 会反向偏移同样的量，
+  // 因此增量直接用本次的 client 偏移（sentX 会随窗口移动被自然抵消）。
+  const stepX = jsDrag.useScreen ? Math.trunc(totalX - jsDrag.sentX) : Math.trunc(totalX);
+  const stepY = jsDrag.useScreen ? Math.trunc(totalY - jsDrag.sentY) : Math.trunc(totalY);
   if (!stepX && !stepY) return;
   jsDrag.sentX += stepX;
   jsDrag.sentY += stepY;
@@ -628,13 +709,15 @@ function pumpDrag(): void {
 
 function onCardMove(event: PointerEvent): void {
   if (!jsDrag.active || event.pointerId !== jsDrag.id) return;
-  const x = jsDrag.useScreen ? event.screenX : event.clientX;
-  const y = jsDrag.useScreen ? event.screenY : event.clientY;
+  if (jsDrag.useScreen && !jsDrag.calibrated) calibrateDragScale(event);
+  const x = jsDrag.useScreen ? event.screenX / jsDrag.scale : event.clientX;
+  const y = jsDrag.useScreen ? event.screenY / jsDrag.scale : event.clientY;
   if (!jsDrag.moved) {
     const dx = x - jsDrag.startX;
     const dy = y - jsDrag.startY;
     if (dx * dx + dy * dy < 49) return; // 7px 内视为点击，不启动拖动
     jsDrag.moved = true;
+    clearLongPress();
     try {
       (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
     } catch {
@@ -647,7 +730,17 @@ function onCardMove(event: PointerEvent): void {
 }
 
 function onCardUp(event: PointerEvent): void {
+  clearLongPress();
   if (!jsDrag.active || event.pointerId !== jsDrag.id) return;
+  if (event.type !== 'pointercancel') {
+    // 用抬起时的最终坐标刷新一次，保证最后一小段位移也被结算。
+    const x = jsDrag.useScreen ? event.screenX / jsDrag.scale : event.clientX;
+    const y = jsDrag.useScreen ? event.screenY / jsDrag.scale : event.clientY;
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      jsDrag.lastX = x;
+      jsDrag.lastY = y;
+    }
+  }
   if (jsDrag.moved) {
     if (pumpFrame) {
       cancelAnimationFrame(pumpFrame);
@@ -677,14 +770,14 @@ function syncDragRegion(): void {
         const overlay = hostBridge()?.overlay;
         const setDragRegion = overlay && overlay.setDragRegion;
         if (typeof setDragRegion !== 'function') return;
-        // JS 指针拖动模式下关闭原生手柄，避免遮挡按钮/歌词的触摸。
+        // JS 指针拖动模式 / 锁定形态：把原生手柄缩到 1×1，避免它铺满整窗吃掉按钮点击。
         if (settings.value.locked || !dragEl.value || hasMoveBy()) {
-          await setDragRegion.call(overlay, { left: 0, top: 0, width: 0, height: 0 });
+          await setDragRegion.call(overlay, HIDDEN_DRAG_REGION);
           return;
         }
         const rect = dragEl.value.getBoundingClientRect();
         if (rect.width < 4 || rect.height < 4) {
-          await setDragRegion.call(overlay, { left: 0, top: 0, width: 0, height: 0 });
+          await setDragRegion.call(overlay, HIDDEN_DRAG_REGION);
           return;
         }
         await setDragRegion.call(overlay, {
@@ -805,6 +898,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   offMessage?.();
+  clearLongPress();
   cancelAnimationFrame(raf);
   cancelAnimationFrame(dragFrame);
   cancelAnimationFrame(pumpFrame);
@@ -828,6 +922,8 @@ onUnmounted(() => {
   color: #fff;
   -webkit-user-select: none;
   user-select: none;
+  /* 触摸统一交给页面内指针事件处理，避免浏览器把拖动识别成滚动而中途取消 pointermove。 */
+  touch-action: none;
   transition: opacity 0.3s ease;
 }
 .ov :deep(.cover) {
@@ -1636,6 +1732,8 @@ onUnmounted(() => {
   gap: 2px;
   padding-right: 2px;
   scrollbar-width: none;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 .full-list::-webkit-scrollbar {
   display: none;
