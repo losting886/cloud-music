@@ -5,12 +5,12 @@
     "default": "Cloud Music",
     "zh-CN": "云音乐"
   },
-  "version": "1.6.1",
+  "version": "3.1.0",
   "publisher": "losting886",
   "repository": "https://github.com/losting886/cloud-music",
   "description": {
-    "default": "A netease cloud music player inside AiCode: search, rankings, playlists, albums, favorites, downloads with local playback, comments, full-screen lyrics with glow effects, six themes, and a draggable in-app floating lyric bar. QR login and playback position memory included.",
-    "zh-CN": "在 AiCode 内听网易云音乐：搜索、榜单、歌单、专辑、收藏、下载与本地播放、评论、全屏发光歌词、六套主题，以及可拖动的应用内悬浮歌词条。支持扫码登录与播放位置记忆。"
+    "default": "A focused NetEase Cloud Music player for AiCode 1.16+: rebuilt vinyl turntable, left-vocal/right-beat dual audio track, full comment section (sort, floors, like, reply, delete), selectable quality and WebAudio sound effects, cover-driven multi-color palette, self-healing playback watchdog (silent/stall detection + auto recovery), and a floating lyric window that keeps playing when the panel is hidden.",
+    "zh-CN": "AiCode 1.16+ 云音乐：重构黑胶唱片与左人声/右节奏双轨音轨、完整评论区（推荐/最热/最新排序、楼中楼、点赞、回复、删除、表情）、五档音质与均衡器音效、封面多色取色主题、无声/卡顿检测与自动恢复、主面板退后台由悬浮窗无缝接管播放。"
   },
   "license": "MIT",
   "icon": "icons/icon.png",
@@ -83,8 +83,8 @@
           "zh-CN": "控制播放"
         },
         "description": {
-          "default": "Control the player: play, pause, toggle, next, prev, mode, volume.",
-          "zh-CN": "控制播放器：播放、暂停、切换、上一首、下一首、播放模式、音量。"
+          "default": "Control playback, mode, volume, speed, quality and sleep timer.",
+          "zh-CN": "控制播放、模式、音量、倍速、音质与睡眠定时。"
         },
         "inputSchema": "schemas/control.input.json",
         "handler": "tools.control"
@@ -96,8 +96,8 @@
           "zh-CN": "当前播放"
         },
         "description": {
-          "default": "Report the current track, play state, mode and progress.",
-          "zh-CN": "返回当前曲目、播放状态、播放模式与进度。"
+          "default": "Report current track, progress, speed, quality and sleep timer.",
+          "zh-CN": "返回当前曲目、进度、倍速、音质与睡眠定时。"
         },
         "inputSchema": "schemas/nowPlaying.input.json",
         "handler": "tools.nowPlaying"
@@ -185,6 +185,26 @@
       {
         "id": "usage",
         "file": "skills/usage/SKILL.md"
+      }
+    ],
+    "overlay": {
+      "purpose": "在其他应用上层显示可拖动的实时桌面歌词与音轨，需插件浮层授权和系统显示在其他应用上层权限。",
+      "surfaces": [
+        {
+          "id": "lyric",
+          "page": "dist/pages/float.html",
+          "width": 320,
+          "height": 88,
+          "draggable": true,
+          "snap": "both"
+        }
+      ]
+    },
+    "hooks": [
+      {
+        "id": "desktop-lyric-boot",
+        "event": "app.started",
+        "handler": "hooks.boot"
       }
     ]
   }

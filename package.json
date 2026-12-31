@@ -1,12 +1,14 @@
 {
   "name": "aicode-music",
   "private": true,
-  "version": "1.1.0",
-  "description": "AiCode plugin starter",
+  "version": "3.1.0",
+  "description": "AiCode 云音乐：专注播放、封面取色与桌面歌词",
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "package": "node package.mjs",
+    "check": "tsc --noEmit -p tsconfig.json && node build.mjs --minify"
   },
   "devDependencies": {
     "@jieapi/plugin-sdk": "^0.2.0",

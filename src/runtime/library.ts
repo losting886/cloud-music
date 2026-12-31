@@ -205,3 +205,16 @@ export async function clearRecentSearches(): Promise<void> {
   state.recentSearches = [];
   await writeLibrary(state);
 }
+
+export async function removeHistoryItem(trackId: number): Promise<void> {
+  const state = await readLibrary();
+  state.history = state.history.filter((item) => item.track.id !== trackId);
+  await writeLibrary(state);
+}
+
+export async function removeRecentSearch(keyword: string): Promise<string[]> {
+  const state = await readLibrary();
+  state.recentSearches = state.recentSearches.filter((item) => item !== keyword);
+  await writeLibrary(state);
+  return state.recentSearches;
+}

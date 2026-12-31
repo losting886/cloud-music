@@ -1,102 +1,78 @@
 <template>
-  <svg
-    class="ico"
-    :width="size"
-    :height="size"
-    viewBox="0 0 24 24"
-    fill="none"
-    :stroke="color"
-    :stroke-width="strokeWidth"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <template v-for="(d, index) in paths" :key="index">
-      <path v-if="d" :d="d" />
-    </template>
-    <circle v-if="circle" :cx="circle[0]" :cy="circle[1]" :r="circle[2]" />
+  <svg :width="size" :height="size" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" :aria-hidden="true" :style="{ color }">
+    <path v-for="(d, index) in paths" :key="index" :d="d" :stroke="filled ? 'none' : 'currentColor'" :fill="filled ? 'currentColor' : 'none'" :stroke-width="strokeWidth" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 
-const props = withDefaults(
-  defineProps<{
-    name: string;
-    size?: number | string;
-    color?: string;
-    strokeWidth?: number;
-  }>(),
-  { size: 20, color: 'currentColor', strokeWidth: 1.8 }
-);
+const props = withDefaults(defineProps<{ name: string; size?: number; color?: string; strokeWidth?: number }>(), {
+  size: 22,
+  color: 'currentColor',
+  strokeWidth: 2.1
+});
 
-/** 单线条图标集，风格对齐 Material Symbols Outlined，避免 emoji 造成的平台差异。 */
-const ICONS: Record<string, string[]> = {
-  play: ['M8 5.2v13.6a.6.6 0 0 0 .92.51l10.4-6.8a.6.6 0 0 0 0-1.02L8.92 4.69A.6.6 0 0 0 8 5.2z'],
-  pause: ['M9 5.5v13', 'M15 5.5v13'],
-  next: ['M6 5.5v13', 'M18 5.5v13', 'M6 12l8-6.5', 'M6 12l8 6.5'],
-  prev: ['M18 5.5v13', 'M6 5.5v13', 'M18 12l-8-6.5', 'M18 12l-8 6.5'],
-  'repeat-all': ['M4 10a6 6 0 0 1 6-6h9', 'M19 4l-2.5-2.5', 'M19 4l-2.5 2.5', 'M20 14a6 6 0 0 1-6 6H5', 'M5 20l2.5 2.5', 'M5 20l2.5-2.5'],
-  'repeat-one': ['M4 10a6 6 0 0 1 6-6h9', 'M19 4l-2.5-2.5', 'M19 4l-2.5 2.5', 'M20 14a6 6 0 0 1-6 6H5', 'M5 20l2.5 2.5', 'M5 20l2.5-2.5', 'M12 9.5v5', 'M11 10.2l1-.7'],
-  order: ['M4 6h10', 'M4 12h10', 'M4 18h10', 'M18 5v14', 'M15.5 16.5L18 19l2.5-2.5'],
-  shuffle: ['M3 7h4l10 10h4', 'M21 7h-4L7 17H3', 'M18 4l3 3-3 3', 'M18 14l3 3-3 3'],
-  search: ['M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M15.5 15.5L20 20'],
-  heart: ['M12 20s-7-4.35-7-9a4 4 0 0 1 7-2.65A4 4 0 0 1 19 11c0 4.65-7 9-7 9z'],
-  'heart-fill': ['M12 20s-7-4.35-7-9a4 4 0 0 1 7-2.65A4 4 0 0 1 19 11c0 4.65-7 9-7 9z'],
-  plus: ['M12 5v14', 'M5 12h14'],
-  minus: ['M5 12h14'],
-  close: ['M6 6l12 12', 'M18 6L6 18'],
-  check: ['M5 12.5l4.5 4.5L19 7'],
-  chevronRight: ['M9 5l7 7-7 7'],
-  chevronDown: ['M5 9l7 7 7-7'],
-  chevronUp: ['M5 15l7-7 7 7'],
-  arrowLeft: ['M19 12H5', 'M11 6l-6 6 6 6'],
-  home: ['M4 11l8-7 8 7', 'M6.5 9.5V20h11V9.5'],
-  library: ['M4 5h4v14H4z', 'M11 5h4v14h-4z', 'M18 5l2.5 13.5-3.4.6L17 5z'],
-  queue: ['M4 6h11', 'M4 12h11', 'M4 18h7', 'M18 10v8', 'M15.5 16l2.5 2 2.5-2'],
-  settings: ['M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', 'M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.06a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.06a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.06a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.06a1.7 1.7 0 0 0-1.56 1z'],
-  volume: ['M4 9.5h3.5L13 5v14L7.5 14.5H4z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],
-  mute: ['M4 9.5h3.5L13 5v14L7.5 14.5H4z', 'M16.5 9.5l5 5', 'M21.5 9.5l-5 5'],
-  download: ['M12 4v10', 'M8 10.5l4 4 4-4', 'M4.5 19h15'],
-  lyrics: ['M5 6h9', 'M5 11h14', 'M5 16h7', 'M17.5 13.5v5.2', 'M20 14.2v3.8'],
-  overlay: ['M4 5h16v11H4z', 'M8 20h8', 'M12 16v4'],
-  refresh: ['M20 12a8 8 0 1 1-2.34-5.66', 'M20 4v4.5h-4.5'],
-  trash: ['M4.5 7h15', 'M9.5 7V4.8h5V7', 'M6.5 7l1 13h9l1-13', 'M10.5 11v5.5', 'M13.5 11v5.5'],
-  list: ['M4 6.5h2', 'M4 12h2', 'M4 17.5h2', 'M9 6.5h11', 'M9 12h11', 'M9 17.5h11'],
-  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7.5V12l3 2'],
-  user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5a7.5 7.5 0 0 1 15 0'],
-  qr: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h2v2h-2z', 'M18 14h2v2h-2z', 'M14 18h2v2h-2z', 'M18 18h2v2h-2z'],
-  disc: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'],
-  mic: ['M12 15a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5.5A3.5 3.5 0 0 0 12 15z', 'M5.5 11.5a6.5 6.5 0 0 0 13 0', 'M12 18v3'],
-  comment: ['M4.5 5.5h15v10h-9L6 19v-3.5H4.5z'],
-  spectrum: ['M4 14v4', 'M7.5 10v8', 'M11 6v12', 'M14.5 9v9', 'M18 12v6', 'M21 15v3'],
-  folder: ['M4 6.5h6l2 2.5h8v10H4z'],
-  share: ['M12 4v10', 'M8 7.5L12 4l4 3.5', 'M5 13v6h14v-6'],
-  more: ['M6 12h.01', 'M12 12h.01', 'M18 12h.01'],
-  fire: ['M12 3.5s5.5 4 5.5 9a5.5 5.5 0 0 1-11 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 1.5 0 1.5-4 1.5-7.5z'],
-  star: ['M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.7l5.4-.8z'],
-  'star-fill': ['M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.7l5.4-.8z'],
-  edit: ['M4.5 19.5h4L19 9a2.1 2.1 0 0 0-3-3L5.5 16.5z', 'M14.5 7.5l2 2'],
-  login: ['M14 4h5v16h-5', 'M10 8l-4 4 4 4', 'M6 12h9'],
-  logout: ['M10 4H5v16h5', 'M14 8l4 4-4 4', 'M18 12H9'],
-  collapse: ['M6 9l6 6 6-6'],
-  expand: ['M6 15l6-6 6 6'],
-  headphones: ['M4.5 15v-3a7.5 7.5 0 0 1 15 0v3', 'M4.5 14h2.5v6H4.5z', 'M17 14h2.5v6H17z'],
-  equalizer: ['M5 19V9', 'M5 6.5v.5', 'M10 19v-6', 'M10 10.5v-.5', 'M15 19v-9', 'M15 7.5v-.5', 'M20 19v-4', 'M20 12.5v-.5']
+const icons: Record<string, string[]> = {
+  home: ['M3.5 10.5 12 3.5l8.5 7', 'M5.5 9.5V20h13V9.5', 'M9.5 20v-6h5v6'],
+  search: ['M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z', 'm16 16 4.5 4.5'],
+  library: ['M4 4v16', 'M9 4v16', 'm14 5 5 14', 'M3 8h7', 'M3 16h7'],
+  user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', 'M4.5 20c.8-3.4 3.5-5.2 7.5-5.2s6.7 1.8 7.5 5.2'],
+  play: ['M8 5.5v13l10-6.5Z'],
+  pause: ['M8 5.5v13', 'M16 5.5v13'],
+  next: ['M6 6v12l9-6Z', 'M18 6v12'],
+  prev: ['M18 6v12l-9-6Z', 'M6 6v12'],
+  heart: ['M20.4 5.8c-2-2.1-5.3-1.8-7.1.3l-1.3 1.5-1.3-1.5c-1.8-2.1-5.1-2.4-7.1-.3-2.1 2.2-1.8 5.6.3 7.7L12 21l8.1-7.5c2.1-2.1 2.4-5.5.3-7.7Z'],
+  heartFill: ['M20.4 5.8c-2-2.1-5.3-1.8-7.1.3l-1.3 1.5-1.3-1.5c-1.8-2.1-5.1-2.4-7.1-.3-2.1 2.2-1.8 5.6.3 7.7L12 21l8.1-7.5c2.1-2.1 2.4-5.5.3-7.7Z'],
+  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+  back: ['m14.5 5-7 7 7 7'],
+  close: ['m6 6 12 12', 'M18 6 6 18'],
+  shuffle: ['M3 6h3c5 0 7 12 12 12h3', 'm18 15 3 3-3 3', 'M3 18h3c1.8 0 3.2-1.6 4.5-3.7', 'M13.5 9.7C14.8 7.6 16.2 6 18 6h3', 'm18 3 3 3-3 3'],
+  repeat: ['M17 2.5 20.5 6 17 9.5', 'M20.5 6H7a3.5 3.5 0 0 0-3.5 3.5V11', 'M7 21.5 3.5 18 7 14.5', 'M3.5 18H17a3.5 3.5 0 0 0 3.5-3.5V13'],
+  repeatOne: ['M17 2.5 20.5 6 17 9.5', 'M20.5 6H7a3.5 3.5 0 0 0-3.5 3.5V11', 'M7 21.5 3.5 18 7 14.5', 'M3.5 18H17a3.5 3.5 0 0 0 3.5-3.5V13', 'M10.5 9.5 13 12l-2.5 2.5'],
+  volume: ['M4 9h4l5-4v14l-5-4H4Z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],
+  mute: ['M4 9h4l5-4v14l-5-4H4Z', 'm17 9 5 6', 'm22 9-5 6'],
+  download: ['M12 3v12', 'm7.5 10.5 4.5 4.5 4.5-4.5', 'M4 20h16'],
+  comment: ['M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5Z'],
+  share: ['M12 15V3', 'm7.5 7.5 4.5-4.5 4.5 4.5', 'M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7'],
+  add: ['M12 5v14', 'M5 12h14'],
+  remove: ['M5 12h14'],
+  check: ['m5 12.5 4.5 4.5L19 7.5'],
+  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3.5 2'],
+  disc: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', 'M12 3v2', 'M12 19v2'],
+  mic: ['M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z', 'M5.5 11.5a6.5 6.5 0 0 0 13 0', 'M12 18v3'],
+  lyric: ['M4 5h16', 'M4 10h11', 'M4 15h16', 'M4 20h8'],
+  queue: ['M4 6h12', 'M4 12h12', 'M4 18h8', 'm17 15 4 3-4 3Z'],
+  settings: ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z'],
+  overlay: ['M3 5h18v14H3Z', 'M7 9h10', 'M7 13h6'],
+  refresh: ['M20 7v5h-5', 'M4 17v-5h5', 'M6.1 7a7 7 0 0 1 11.6-1L20 9', 'M4 15l2.3 3A7 7 0 0 0 18 17'],
+  warning: ['M12 3 2.5 20h19Z', 'M12 9v5', 'M12 17h.01'],
+  trash: ['M4 6h16', 'M9 6V3h6v3', 'm6 6 1 15h10l1-15', 'M10 10v7', 'M14 10v7'],
+  edit: ['m4 16 12-12 4 4L8 20H4Z', 'm14 6 4 4'],
+  folder: ['M3 6h7l2 2h9v11H3Z'],
+  qr: ['M3 3h7v7H3Z', 'M14 3h7v7h-7Z', 'M3 14h7v7H3Z', 'M14 14h3v3h-3Z', 'M20 14v3', 'M14 20h6'],
+  moon: ['M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z'],
+  sun: ['M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z', 'M12 2v2', 'M12 20v2', 'M2 12h2', 'M20 12h2', 'm5 5 1.5 1.5', 'm17.5 17.5L19 19', 'm5 19 1.5-1.5', 'm17.5 6.5L19 5'],
+  sparkles: ['m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z', 'm19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z'],
+  arrowRight: ['M4 12h16', 'm14 6 6 6-6 6'],
+  list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
+  grid: ['M3 3h7v7H3Z', 'M14 3h7v7h-7Z', 'M3 14h7v7H3Z', 'M14 14h7v7h-7Z'],
+  headphones: ['M4 14v-2a8 8 0 0 1 16 0v2', 'M4 13h3v7H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 1-2Z', 'M20 13h-3v7h2a2 2 0 0 0 2-2v-3a2 2 0 0 0-1-2Z'],
+  history: ['M3 11a9 9 0 1 1 2.6 7.4', 'M3 4v7h7', 'M12 7v5l3.5 2'],
+  info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 11v6', 'M12 7h.01'],
+  copy: ['M9 9h11v11H9Z', 'M15 9V4H4v11h5'],
+  external: ['M14 3h7v7', 'm10 14 11-11', 'M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5'],
+  lock: ['M6 10h12v11H6Z', 'M8 10V7a4 4 0 0 1 8 0v3'],
+  unlock: ['M6 10h12v11H6Z', 'M8 10V7a4 4 0 0 1 7.5-2'],
+  speed: ['M4 18a9 9 0 1 1 16 0', 'm12 13 4-4', 'M12 21h.01'],
+  sleep: ['M18 3h-6v18h6Z', 'M6 7h4', 'M4 12h6', 'M6 17h4'],
+  quality: ['M4 7h16v10H4Z', 'm10 10 4 2-4 2Z'],
+  chevronDown: ['m6 9 6 6 6-6'],
+  equalizer: ['M4 20V10', 'M9 20V4', 'M14 20v-7', 'M19 20V7', 'M2.5 10h3', 'M7.5 4h3', 'M12.5 13h3', 'M17.5 7h3'],
+  wave: ['M3 12h2l2-6 3 12 3-9 3 7 2-4h3'],
+  chevronRight: ['m9 6 6 6-6 6']
 };
 
-const paths = computed(() => ICONS[props.name] ?? ICONS.more);
-const circle = computed<[number, number, number] | null>(() => {
-  if (props.name === 'more') return null;
-  return null;
-});
+const paths = computed(() => icons[props.name] ?? icons.info);
+const filled = computed(() => ['play', 'next', 'prev', 'heartFill'].includes(props.name));
 </script>
-
-<style scoped>
-.ico {
-  display: block;
-  flex: none;
-  overflow: visible;
-}
-</style>

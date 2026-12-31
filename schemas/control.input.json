@@ -3,15 +3,59 @@
   "properties": {
     "action": {
       "type": "string",
-      "description": "操作：play、pause、toggle、next、prev、mode、volume",
-      "enum": ["play", "pause", "toggle", "next", "prev", "mode", "volume"]
+      "description": "操作：play、pause、toggle、next、prev、mode、volume、speed、quality、sleep",
+      "enum": [
+        "play",
+        "pause",
+        "toggle",
+        "next",
+        "prev",
+        "mode",
+        "volume",
+        "speed",
+        "quality",
+        "sleep"
+      ]
     },
     "mode": {
       "type": "string",
       "description": "播放模式，仅 action=mode 时生效",
-      "enum": ["order", "repeat-all", "repeat-one", "shuffle"]
+      "enum": [
+        "order",
+        "repeat-all",
+        "repeat-one",
+        "shuffle"
+      ]
     },
-    "volume": {"type": "number", "description": "音量 0-1，仅 action=volume 时生效", "minimum": 0, "maximum": 1}
+    "volume": {
+      "type": "number",
+      "description": "音量 0-1，仅 action=volume 时生效",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "speed": {
+      "type": "number",
+      "description": "倍速 0.5-2，仅 action=speed 生效",
+      "minimum": 0.5,
+      "maximum": 2
+    },
+    "quality": {
+      "type": "string",
+      "description": "音质，仅 action=quality 生效",
+      "enum": [
+        "standard",
+        "higher",
+        "exhigh"
+      ]
+    },
+    "minutes": {
+      "type": "integer",
+      "description": "睡眠定时分钟，0 关闭，仅 action=sleep 生效",
+      "minimum": 0,
+      "maximum": 1440
+    }
   },
-  "required": ["action"]
+  "required": [
+    "action"
+  ]
 }
